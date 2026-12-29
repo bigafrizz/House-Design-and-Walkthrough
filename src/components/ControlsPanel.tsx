@@ -11,6 +11,7 @@ import {
   Sun,
   Trash2,
   Trees,
+  X,
 } from 'lucide-react';
 import {
   DECOR_CATALOG,
@@ -22,12 +23,14 @@ import {
   HARDSCAPE_PRESETS,
   PAINT_PRESETS,
   type DecorRoomGroup,
+  type LandscapeGroup,
   findSurfaceElevationAt,
   getAssetMeta,
   resolveMaterial,
 } from '../data/catalog';
 import { useProjectStore } from '../state/useProjectStore';
 import type {
+  DoorStyle,
   MaterialDefinition,
   MaterialTarget,
   PaintFinish,
@@ -36,8 +39,10 @@ import type {
 } from '../types/project';
 import { polygonArea, wallLength } from '../utils/geometry';
 import {
+  LOT_SIZE_PRESETS,
   formatArea,
   formatLength,
+  formatLotArea,
   formatSunTime,
   fromDisplayValue,
   getLengthUnitLabel,
@@ -211,6 +216,9 @@ export const ControlsPanel: React.FC = () => {
 
   const unitLabel = getLengthUnitLabel(project.units);
   const [decorGroup, setDecorGroup] = useState<'all' | DecorRoomGroup>('all');
+  const [landscapeGroup, setLandscapeGroup] = useState<'all' | LandscapeGroup>('all');
+  const [decorQuery, setDecorQuery] = useState('');
+  const [landscapeQuery, setLandscapeQuery] = useState('');
 
   const selectedWall =
     selection?.kind === 'wall' ? project.walls.find((w) => w.id === selection.id) : undefined;
@@ -508,66 +516,218 @@ export const ControlsPanel: React.FC = () => {
                     />
                   </div>
 
-                  {selectedOpening.type === 'door' && (
-                    <div className="space-y-2 rounded-lg border border-studio-border bg-studio-card p-3">
-                      <div className="space-y-1">
-                        <span className="text-[10px] font-medium uppercase tracking-wider text-studio-muted">
-                          Swing Direction
-                        </span>
-                        <div className="grid grid-cols-2 gap-1 rounded-md border border-studio-border bg-studio-panel p-0.5">
-                          {(
-                            [
-                              { value: 'in', label: 'Swing In' },
-                              { value: 'out', label: 'Swing Out' },
-                            ] as const
-                          ).map((opt) => (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              onClick={() =>
-                                updateOpening(selectedOpening.id, { swingSide: opt.value })
-                              }
-                              className={`rounded py-1 text-xs font-medium transition-colors ${
-                                (selectedOpening.swingSide ?? 'in') === opt.value
-                                  ? 'bg-blueprint-500 text-white'
-                                  : 'text-studio-muted hover:text-studio-text'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
+                  {selectedOpening.type === 'door' && (() => {
+                    const doorStyle: DoorStyle = selectedOpening.doorStyle ?? 'standard';
+                    return (
+                      <div className="space-y-2 rounded-lg border border-studio-border bg-studio-card p-3">
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-medium uppercase tracking-wider text-studio-muted">
+                            Door Style
+                          </span>
+                          <div className="grid grid-cols-3 gap-1 rounded-md border border-studio-border bg-studio-panel p-0.5">
+                            {(
+                              [
+                                { value: 'standard', label: 'Standard' },
+                                { value: 'sliding', label: 'Sliding' },
+                                { value: 'garage', label: 'Garage' },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() =>
+                                  updateOpening(
+                                    selectedOpening.id,
+                                    opt.value === 'sliding'
+                                      ? { doorStyle: 'sliding', width: 1.8288 }
+                                      : opt.value === 'garage'
+                                        ? {
+                                            doorStyle: 'garage',
+                                            width: parentLen >= 6 ? 4.8768 : 2.7432,
+                                            doorOpen: false,
+                                          }
+                                        : { doorStyle: 'standard', width: 0.9144 },
+                                  )
+                                }
+                                className={`rounded py-1 text-[11px] font-medium transition-colors ${
+                                  doorStyle === opt.value
+                                    ? 'bg-blueprint-500 text-white'
+                                    : 'text-studio-muted hover:text-studio-text'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
                         </div>
+
+                        {doorStyle === 'garage' && (
+                          <>
+                            <div className="space-y-1">
+                              <span className="text-[10px] font-medium uppercase tracking-wider text-studio-muted">
+                                Garage Width Preset
+                              </span>
+                              <div className="grid grid-cols-2 gap-1 rounded-md border border-studio-border bg-studio-panel p-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateOpening(selectedOpening.id, { width: 2.7432 })
+                                  }
+                                  className={`rounded py-1 text-xs font-medium transition-colors ${
+                                    Math.abs(selectedOpening.width - 2.7432) < 0.25
+                                      ? 'bg-blueprint-500 text-white'
+                                      : 'text-studio-muted hover:text-studio-text'
+                                  }`}
+                                >
+                                  Single 9&apos;
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateOpening(selectedOpening.id, { width: 4.8768 })
+                                  }
+                                  className={`rounded py-1 text-xs font-medium transition-colors ${
+                                    Math.abs(selectedOpening.width - 4.8768) < 0.25
+                                      ? 'bg-blueprint-500 text-white'
+                                      : 'text-studio-muted hover:text-studio-text'
+                                  }`}
+                                >
+                                  Double 16&apos;
+                                </button>
+                              </div>
+                            </div>
+                            <div className="space-y-1">
+                              <span className="text-[10px] font-medium uppercase tracking-wider text-studio-muted">
+                                Garage Door State
+                              </span>
+                              <div className="grid grid-cols-2 gap-1 rounded-md border border-studio-border bg-studio-panel p-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateOpening(selectedOpening.id, { doorOpen: false })
+                                  }
+                                  className={`rounded py-1 text-xs font-medium transition-colors ${
+                                    !selectedOpening.doorOpen
+                                      ? 'bg-blueprint-500 text-white'
+                                      : 'text-studio-muted hover:text-studio-text'
+                                  }`}
+                                >
+                                  Door Closed
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateOpening(selectedOpening.id, { doorOpen: true })
+                                  }
+                                  className={`rounded py-1 text-xs font-medium transition-colors ${
+                                    selectedOpening.doorOpen
+                                      ? 'bg-blueprint-500 text-white'
+                                      : 'text-studio-muted hover:text-studio-text'
+                                  }`}
+                                >
+                                  Door Open
+                                </button>
+                              </div>
+                            </div>
+                            <div className="space-y-1">
+                              <span className="text-[10px] font-medium uppercase tracking-wider text-studio-muted">
+                                Overhead Rail Side
+                              </span>
+                              <div className="grid grid-cols-2 gap-1 rounded-md border border-studio-border bg-studio-panel p-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateOpening(selectedOpening.id, { swingSide: 'in' })
+                                  }
+                                  className={`rounded py-1 text-xs font-medium transition-colors ${
+                                    (selectedOpening.swingSide ?? 'in') === 'in'
+                                      ? 'bg-blueprint-500 text-white'
+                                      : 'text-studio-muted hover:text-studio-text'
+                                  }`}
+                                >
+                                  Inside
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateOpening(selectedOpening.id, { swingSide: 'out' })
+                                  }
+                                  className={`rounded py-1 text-xs font-medium transition-colors ${
+                                    selectedOpening.swingSide === 'out'
+                                      ? 'bg-blueprint-500 text-white'
+                                      : 'text-studio-muted hover:text-studio-text'
+                                  }`}
+                                >
+                                  Outside
+                                </button>
+                              </div>
+                            </div>
+                          </>
+                        )}
+
+                        {doorStyle === 'standard' && (
+                          <>
+                            <div className="space-y-1">
+                              <span className="text-[10px] font-medium uppercase tracking-wider text-studio-muted">
+                                Swing Direction
+                              </span>
+                              <div className="grid grid-cols-2 gap-1 rounded-md border border-studio-border bg-studio-panel p-0.5">
+                                {(
+                                  [
+                                    { value: 'in', label: 'Swing In' },
+                                    { value: 'out', label: 'Swing Out' },
+                                  ] as const
+                                ).map((opt) => (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    onClick={() =>
+                                      updateOpening(selectedOpening.id, { swingSide: opt.value })
+                                    }
+                                    className={`rounded py-1 text-xs font-medium transition-colors ${
+                                      (selectedOpening.swingSide ?? 'in') === opt.value
+                                        ? 'bg-blueprint-500 text-white'
+                                        : 'text-studio-muted hover:text-studio-text'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="space-y-1">
+                              <span className="text-[10px] font-medium uppercase tracking-wider text-studio-muted">
+                                Hinge Side (R to flip)
+                              </span>
+                              <div className="grid grid-cols-2 gap-1 rounded-md border border-studio-border bg-studio-panel p-0.5">
+                                {(
+                                  [
+                                    { value: 'left', label: 'Hinge Left' },
+                                    { value: 'right', label: 'Hinge Right' },
+                                  ] as const
+                                ).map((opt) => (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    onClick={() =>
+                                      updateOpening(selectedOpening.id, { swing: opt.value })
+                                    }
+                                    className={`rounded py-1 text-xs font-medium transition-colors ${
+                                      (selectedOpening.swing ?? 'left') === opt.value
+                                        ? 'bg-blueprint-500 text-white'
+                                        : 'text-studio-muted hover:text-studio-text'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </>
+                        )}
                       </div>
-                      <div className="space-y-1">
-                        <span className="text-[10px] font-medium uppercase tracking-wider text-studio-muted">
-                          Hinge Side (R to flip)
-                        </span>
-                        <div className="grid grid-cols-2 gap-1 rounded-md border border-studio-border bg-studio-panel p-0.5">
-                          {(
-                            [
-                              { value: 'left', label: 'Hinge Left' },
-                              { value: 'right', label: 'Hinge Right' },
-                            ] as const
-                          ).map((opt) => (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              onClick={() =>
-                                updateOpening(selectedOpening.id, { swing: opt.value })
-                              }
-                              className={`rounded py-1 text-xs font-medium transition-colors ${
-                                (selectedOpening.swing ?? 'left') === opt.value
-                                  ? 'bg-blueprint-500 text-white'
-                                  : 'text-studio-muted hover:text-studio-text'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
               );
             })()}
@@ -981,175 +1141,319 @@ export const ControlsPanel: React.FC = () => {
         )}
 
         {/* === DECOR TAB === */}
-        {sidebarTab === 'decor' && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap gap-1">
-              {(
-                [
-                  { id: 'all', label: 'All' },
-                  { id: 'living', label: 'Living' },
-                  { id: 'kitchen', label: 'Kitchen' },
-                  { id: 'bedroom', label: 'Bedroom' },
-                  { id: 'bath', label: 'Bath' },
-                  { id: 'storage', label: 'Storage' },
-                ] as const
-              ).map((cat) => {
-                const active = decorGroup === cat.id;
-                return (
+        {sidebarTab === 'decor' && (() => {
+          const q = decorQuery.trim().toLowerCase();
+          const filteredDecor = DECOR_CATALOG.filter((item) => {
+            if (decorGroup !== 'all' && item.roomGroup !== decorGroup) return false;
+            if (!q) return true;
+            return (
+              item.name.toLowerCase().includes(q) ||
+              item.description.toLowerCase().includes(q)
+            );
+          });
+          return (
+            <div className="space-y-3">
+              <div className="relative">
+                <input
+                  type="text"
+                  value={decorQuery}
+                  onChange={(e) => setDecorQuery(e.target.value)}
+                  placeholder="Filter decor..."
+                  aria-label="Filter decor"
+                  className="w-full rounded-md border border-studio-border bg-studio-panel py-1.5 pl-2.5 pr-7 text-xs text-studio-text placeholder:text-studio-muted outline-none focus:border-blueprint-500"
+                />
+                {decorQuery && (
                   <button
-                    key={cat.id}
                     type="button"
-                    onClick={() => setDecorGroup(cat.id)}
-                    className={`rounded-md px-2 py-1 text-[10px] font-semibold transition-colors ${
-                      active
-                        ? 'bg-blueprint-500 text-white'
-                        : 'border border-studio-border bg-studio-card text-studio-muted hover:text-studio-text'
-                    }`}
+                    title="Clear filter"
+                    onClick={() => setDecorQuery('')}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-studio-muted hover:text-studio-text"
                   >
-                    {cat.label}
+                    <X className="h-3.5 w-3.5" />
                   </button>
-                );
-              })}
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'living', label: 'Living' },
+                    { id: 'kitchen', label: 'Kitchen' },
+                    { id: 'bedroom', label: 'Bedroom' },
+                    { id: 'bath', label: 'Bath' },
+                    { id: 'storage', label: 'Storage' },
+                    { id: 'workshop', label: 'Shop & Garage' },
+                  ] as const
+                ).map((cat) => {
+                  const active = decorGroup === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setDecorGroup(cat.id)}
+                      className={`rounded-md px-2 py-1 text-[10px] font-semibold transition-colors ${
+                        active
+                          ? 'bg-blueprint-500 text-white'
+                          : 'border border-studio-border bg-studio-card text-studio-muted hover:text-studio-text'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] leading-relaxed text-studio-muted">
+                Select a starter fixture or furniture primitive to place. Press{' '}
+                <kbd className="rounded border border-studio-border bg-studio-card px-1 font-mono text-[10px] text-studio-text">
+                  R
+                </kbd>{' '}
+                while placing to rotate 45°.
+              </p>
+              {filteredDecor.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-studio-border px-3 py-4 text-center text-[11px] text-studio-muted">
+                  No decor items match &ldquo;{decorQuery}&rdquo;.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  {filteredDecor.map((item) => {
+                    const armed = activeTool === 'place-decor' && placingAssetId === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleCatalogPick('decor', item.id)}
+                        className={`flex flex-col items-start rounded-lg border p-2.5 text-left transition-colors ${
+                          armed
+                            ? 'border-blueprint-500 bg-blueprint-500/15'
+                            : 'border-studio-border bg-studio-card hover:border-studio-muted/50 hover:bg-studio-hover'
+                        }`}
+                      >
+                        <div
+                          className="mb-2 h-2.5 w-8 rounded-full"
+                          style={{ backgroundColor: item.defaultColor }}
+                        />
+                        <span className="text-xs font-semibold text-studio-text">{item.name}</span>
+                        <span className="mt-0.5 font-mono text-[10px] text-studio-muted">
+                          {formatLength(item.width, project.units)} ×{' '}
+                          {formatLength(item.depth, project.units)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-            <p className="text-[11px] leading-relaxed text-studio-muted">
-              Select a starter fixture or furniture primitive to place. Press{' '}
-              <kbd className="rounded border border-studio-border bg-studio-card px-1 font-mono text-[10px] text-studio-text">
-                R
-              </kbd>{' '}
-              while placing to rotate 45°.
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              {DECOR_CATALOG.filter(
-                (item) => decorGroup === 'all' || item.roomGroup === decorGroup,
-              ).map((item) => {
-                const armed = activeTool === 'place-decor' && placingAssetId === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleCatalogPick('decor', item.id)}
-                    className={`flex flex-col items-start rounded-lg border p-2.5 text-left transition-colors ${
-                      armed
-                        ? 'border-blueprint-500 bg-blueprint-500/15'
-                        : 'border-studio-border bg-studio-card hover:border-studio-muted/50 hover:bg-studio-hover'
-                    }`}
-                  >
-                    <div
-                      className="mb-2 h-2.5 w-8 rounded-full"
-                      style={{ backgroundColor: item.defaultColor }}
-                    />
-                    <span className="text-xs font-semibold text-studio-text">{item.name}</span>
-                    <span className="mt-0.5 font-mono text-[10px] text-studio-muted">
-                      {formatLength(item.width, project.units)} ×{' '}
-                      {formatLength(item.depth, project.units)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* === LANDSCAPE TAB === */}
-        {sidebarTab === 'landscape' && (
-          <div className="space-y-3">
-            <button
-              type="button"
-              onClick={() => setActiveTool('hardscape')}
-              className={`flex w-full items-center justify-center gap-2 rounded-lg border py-2 text-xs font-semibold transition-colors ${
-                activeTool === 'hardscape'
-                  ? 'border-blueprint-500 bg-blueprint-500 text-white'
-                  : 'border-blueprint-500/40 bg-blueprint-500/10 text-blueprint-400 hover:bg-blueprint-500/20'
-              }`}
-            >
-              <Hexagon className="h-4 w-4" />
-              Draw Patio / Path Polygon
-            </button>
+        {sidebarTab === 'landscape' && (() => {
+          const lq = landscapeQuery.trim().toLowerCase();
+          const filteredLandscape = FOLIAGE_CATALOG.filter((item) => {
+            if (landscapeGroup !== 'all' && item.landscapeGroup !== landscapeGroup) return false;
+            if (!lq) return true;
+            return (
+              item.name.toLowerCase().includes(lq) ||
+              item.description.toLowerCase().includes(lq)
+            );
+          });
+          const roundIds = new Set([
+            'tree-maple',
+            'tree-pine',
+            'tree-cypress',
+            'shrub-boxwood',
+            'planter-olive',
+            'outdoor-firepit',
+          ]);
+          return (
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => setActiveTool('hardscape')}
+                className={`flex w-full items-center justify-center gap-2 rounded-lg border py-2 text-xs font-semibold transition-colors ${
+                  activeTool === 'hardscape'
+                    ? 'border-blueprint-500 bg-blueprint-500 text-white'
+                    : 'border-blueprint-500/40 bg-blueprint-500/10 text-blueprint-400 hover:bg-blueprint-500/20'
+                }`}
+              >
+                <Hexagon className="h-4 w-4" />
+                Draw Patio / Path / Pond Polygon
+              </button>
 
-            <div className="space-y-2 rounded-lg border border-studio-border bg-studio-card p-3">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
-                Parcel Dimensions
-              </h3>
-              <div className="grid grid-cols-2 gap-2">
-                <NumberField
-                  label="Width"
-                  unitLabel={unitLabel}
-                  min={20}
-                  value={toDisplayValue(parcelW, project.units)}
-                  onChange={(v) => updateParcelBounds(fromDisplayValue(v, project.units), parcelD)}
-                />
-                <NumberField
-                  label="Depth"
-                  unitLabel={unitLabel}
-                  min={20}
-                  value={toDisplayValue(parcelD, project.units)}
-                  onChange={(v) => updateParcelBounds(parcelW, fromDisplayValue(v, project.units))}
-                />
+              <div className="space-y-2.5 rounded-lg border border-studio-border bg-studio-card p-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
+                    Parcel Dimensions
+                  </h3>
+                  <span className="rounded bg-blueprint-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-blueprint-400">
+                    Max 5 ac
+                  </span>
+                </div>
+                <div className="font-mono text-[11px] font-semibold text-studio-text">
+                  {formatLotArea(parcelW * parcelD, project.units)}
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {LOT_SIZE_PRESETS.map((preset) => {
+                    const active =
+                      Math.abs(parcelW - preset.widthMeters) < 0.8 &&
+                      Math.abs(parcelD - preset.depthMeters) < 0.8;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() =>
+                          updateParcelBounds(preset.widthMeters, preset.depthMeters, true)
+                        }
+                        className={`rounded-md px-1 py-1 text-[10px] font-semibold transition-colors ${
+                          active
+                            ? 'bg-blueprint-500 text-white'
+                            : 'bg-studio-panel text-studio-muted hover:bg-studio-hover hover:text-studio-text'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <NumberField
+                    label="Width"
+                    unitLabel={unitLabel}
+                    min={20}
+                    max={project.units === 'imperial' ? 1050 : 320}
+                    value={toDisplayValue(parcelW, project.units)}
+                    onChange={(v) => updateParcelBounds(fromDisplayValue(v, project.units), parcelD)}
+                  />
+                  <NumberField
+                    label="Depth"
+                    unitLabel={unitLabel}
+                    min={20}
+                    max={project.units === 'imperial' ? 1050 : 320}
+                    value={toDisplayValue(parcelD, project.units)}
+                    onChange={(v) => updateParcelBounds(parcelW, fromDisplayValue(v, project.units))}
+                  />
+                </div>
               </div>
-            </div>
 
-            <div className="space-y-2 rounded-lg border border-studio-border bg-studio-card p-3">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
-                Ground Base
-              </h3>
-              <div className="grid grid-cols-3 gap-1.5">
-                {GROUND_PRESETS.map((g) => {
-                  const active = project.landscape.terrain.groundMaterialId === g.id;
-                  return (
+              <div className="space-y-2 rounded-lg border border-studio-border bg-studio-card p-3">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
+                  Ground Base
+                </h3>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {GROUND_PRESETS.map((g) => {
+                    const active = project.landscape.terrain.groundMaterialId === g.id;
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => updateTerrainMaterial(g.id)}
+                        className={`flex flex-col items-center gap-1 rounded-md border p-2 text-[10px] font-medium transition-colors ${
+                          active
+                            ? 'border-blueprint-400 bg-blueprint-500/15 text-studio-text'
+                            : 'border-studio-border bg-studio-panel text-studio-muted hover:text-studio-text'
+                        }`}
+                      >
+                        <span
+                          className="h-4 w-full rounded-sm border border-white/15"
+                          style={{ backgroundColor: g.color }}
+                        />
+                        <span className="truncate">{g.name.split(' ')[0]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
+                  Outbuildings, Outdoor &amp; Plants
+                </h3>
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={landscapeQuery}
+                    onChange={(e) => setLandscapeQuery(e.target.value)}
+                    placeholder="Filter outdoor items..."
+                    aria-label="Filter outdoor items"
+                    className="w-full rounded-md border border-studio-border bg-studio-panel py-1.5 pl-2.5 pr-7 text-xs text-studio-text placeholder:text-studio-muted outline-none focus:border-blueprint-500"
+                  />
+                  {landscapeQuery && (
                     <button
-                      key={g.id}
                       type="button"
-                      onClick={() => updateTerrainMaterial(g.id)}
-                      className={`flex flex-col items-center gap-1 rounded-md border p-2 text-[10px] font-medium transition-colors ${
-                        active
-                          ? 'border-blueprint-400 bg-blueprint-500/15 text-studio-text'
-                          : 'border-studio-border bg-studio-panel text-studio-muted hover:text-studio-text'
-                      }`}
+                      title="Clear filter"
+                      onClick={() => setLandscapeQuery('')}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-studio-muted hover:text-studio-text"
                     >
-                      <span
-                        className="h-4 w-full rounded-sm border border-white/15"
-                        style={{ backgroundColor: g.color }}
-                      />
-                      <span className="truncate">{g.name.split(' ')[0]}</span>
+                      <X className="h-3.5 w-3.5" />
                     </button>
-                  );
-                })}
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      { id: 'all', label: 'All' },
+                      { id: 'structures', label: 'Structures' },
+                      { id: 'grills', label: 'Grills & Patio' },
+                      { id: 'water-garden', label: 'Water & Gardens' },
+                      { id: 'plants', label: 'Trees & Plants' },
+                    ] as const
+                  ).map((cat) => {
+                    const active = landscapeGroup === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setLandscapeGroup(cat.id)}
+                        className={`rounded-md px-2 py-1 text-[10px] font-semibold transition-colors ${
+                          active
+                            ? 'bg-blueprint-500 text-white'
+                            : 'border border-studio-border bg-studio-card text-studio-muted hover:text-studio-text'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {filteredLandscape.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-studio-border px-3 py-4 text-center text-[11px] text-studio-muted">
+                    No outdoor items match &ldquo;{landscapeQuery}&rdquo;.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    {filteredLandscape.map((item) => {
+                      const armed = activeTool === 'place-foliage' && placingAssetId === item.id;
+                      const isRound = roundIds.has(item.id);
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleCatalogPick('foliage', item.id)}
+                          className={`flex flex-col items-start rounded-lg border p-2.5 text-left transition-colors ${
+                            armed
+                              ? 'border-blueprint-500 bg-blueprint-500/15'
+                              : 'border-studio-border bg-studio-card hover:border-studio-muted/50 hover:bg-studio-hover'
+                          }`}
+                        >
+                          <div
+                            className="mb-2 h-2.5 w-8 rounded-full"
+                            style={{ backgroundColor: item.defaultColor }}
+                          />
+                          <span className="text-xs font-semibold text-studio-text">{item.name}</span>
+                          <span className="mt-0.5 font-mono text-[10px] text-studio-muted">
+                            {isRound
+                              ? `${formatLength(item.width, project.units)} Ø`
+                              : `${formatLength(item.width, project.units)} × ${formatLength(item.depth, project.units)}`}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
-
-            <div className="space-y-2">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-studio-muted">
-                Foliage &amp; Hardscape Items
-              </h3>
-              <div className="grid grid-cols-2 gap-2">
-                {FOLIAGE_CATALOG.map((item) => {
-                  const armed = activeTool === 'place-foliage' && placingAssetId === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleCatalogPick('foliage', item.id)}
-                      className={`flex flex-col items-start rounded-lg border p-2.5 text-left transition-colors ${
-                        armed
-                          ? 'border-blueprint-500 bg-blueprint-500/15'
-                          : 'border-studio-border bg-studio-card hover:border-studio-muted/50 hover:bg-studio-hover'
-                      }`}
-                    >
-                      <div
-                        className="mb-2 h-2.5 w-8 rounded-full"
-                        style={{ backgroundColor: item.defaultColor }}
-                      />
-                      <span className="text-xs font-semibold text-studio-text">{item.name}</span>
-                      <span className="mt-0.5 font-mono text-[10px] text-studio-muted">
-                        {formatLength(item.width, project.units)} Ø
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
     </aside>
   );

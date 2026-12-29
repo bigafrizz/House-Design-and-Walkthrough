@@ -398,7 +398,8 @@ export function resolveWalkthroughCollision(
           o.wallId === wall.id &&
           o.type === 'door' &&
           o.sillHeight < 0.25 &&
-          o.width >= 0.6,
+          o.width >= 0.6 &&
+          !(o.doorStyle === 'garage' && !o.doorOpen),
       );
       const { pillars } = splitWallSegments(len, wall.height, wallOpenings);
 

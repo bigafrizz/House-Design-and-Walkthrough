@@ -196,6 +196,48 @@ function buildTexturesFor(
       cCtx.stroke();
     }
     cCtx.globalAlpha = 1;
+  } else if (kind === 'water') {
+    for (let i = 0; i < 24; i++) {
+      const wy = (i / 24) * size;
+      cCtx.strokeStyle = i % 2 === 0 ? 'rgba(220,245,255,0.28)' : secondary;
+      cCtx.lineWidth = 2 + rand() * 3;
+      cCtx.globalAlpha = 0.4;
+      cCtx.beginPath();
+      cCtx.moveTo(0, wy);
+      cCtx.bezierCurveTo(
+        size * 0.33,
+        wy + (rand() - 0.5) * 14,
+        size * 0.66,
+        wy + (rand() - 0.5) * 14,
+        size,
+        wy,
+      );
+      cCtx.stroke();
+      bCtx.strokeStyle = i % 2 === 0 ? '#a8a8a8' : '#5e5e5e';
+      bCtx.lineWidth = 3;
+      bCtx.beginPath();
+      bCtx.moveTo(0, wy);
+      bCtx.lineTo(size, wy);
+      bCtx.stroke();
+    }
+    cCtx.globalAlpha = 1;
+  } else if (kind === 'mulch') {
+    for (let i = 0; i < 1100; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const rw = 2 + rand() * 7;
+      const rh = 1.5 + rand() * 3.5;
+      cCtx.fillStyle = rand() > 0.5 ? secondary : shiftHex(color, 18);
+      cCtx.globalAlpha = 0.55;
+      cCtx.save();
+      cCtx.translate(x, y);
+      cCtx.rotate(rand() * Math.PI);
+      cCtx.fillRect(-rw * 0.5, -rh * 0.5, rw, rh);
+      cCtx.restore();
+      bCtx.fillStyle = rand() > 0.5 ? '#a8a8a8' : '#545454';
+      bCtx.fillRect(x, y, rw * 0.6, rh * 0.6);
+    }
+    cCtx.globalAlpha = 1;
   }
 
   const map = new THREE.CanvasTexture(colorCanvas);

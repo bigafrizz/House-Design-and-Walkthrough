@@ -14,6 +14,7 @@ import {
 import { findSurfaceElevationAt, getAssetMeta, resolveMaterial } from '../data/catalog';
 import { useProjectStore } from '../state/useProjectStore';
 import type {
+  DoorStyle,
   DoorSwingSide,
   EditorTool,
   Opening,
@@ -35,7 +36,13 @@ import {
   wallAngle,
   wallLength,
 } from '../utils/geometry';
-import { formatArea, formatLength, formatShortLength, getGridPresets } from '../utils/units';
+import {
+  formatArea,
+  formatLength,
+  formatLotAcresShort,
+  formatShortLength,
+  getGridPresets,
+} from '../utils/units';
 
 interface Camera2D {
   panX: number;
@@ -90,6 +97,7 @@ function drawDoorSymbol(
   isDouble: boolean,
   isSelected: boolean,
   isGhost = false,
+  doorStyle: DoorStyle = 'standard',
 ): void {
   const dir = swingSide === 'out' ? -1 : 1;
   const edgeY = dir * pxThick * 0.5;
@@ -101,6 +109,66 @@ function drawDoorSymbol(
   const leafColor = isGhost ? '#0284c7' : isSelected ? '#0ea5e9' : '#1e293b';
 
   ctx.save();
+
+  if (doorStyle === 'sliding') {
+    const panelW = opW * 0.52;
+    const trackOff = Math.max(2, pxThick * 0.22);
+    ctx.fillStyle = isGhost ? 'rgba(14,165,233,0.18)' : 'rgba(186,230,253,0.48)';
+    ctx.fillRect(leftEdgeX, -trackOff - 1.5, opW, trackOff * 2 + 3);
+    ctx.strokeStyle = isGhost ? '#0284c7' : isSelected ? '#0ea5e9' : '#0284c7';
+    ctx.lineWidth = isGhost || isSelected ? 2.2 : 1.7;
+    if (isGhost) ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(leftEdgeX, -trackOff);
+    ctx.lineTo(leftEdgeX + panelW, -trackOff);
+    ctx.moveTo(rightEdgeX - panelW, trackOff);
+    ctx.lineTo(rightEdgeX, trackOff);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = leafColor;
+    ctx.lineWidth = 1.2;
+    const arrowY = trackOff + Math.max(5, pxThick * 0.42);
+    const ax1 = rightEdgeX - panelW * 0.72;
+    const ax2 = rightEdgeX - panelW * 0.2;
+    ctx.beginPath();
+    ctx.moveTo(ax1, arrowY);
+    ctx.lineTo(ax2, arrowY);
+    ctx.moveTo(ax1 + 3.5, arrowY - 2.5);
+    ctx.lineTo(ax1, arrowY);
+    ctx.lineTo(ax1 + 3.5, arrowY + 2.5);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (doorStyle === 'garage') {
+    const trackDepth = Math.min(opW * 0.62, Math.max(opW * 0.42, 22));
+    const startY = dir * pxThick * 0.5;
+    ctx.save();
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = isGhost || isSelected ? '#0284c7' : '#64748b';
+    ctx.lineWidth = isGhost || isSelected ? 1.5 : 1.1;
+    ctx.strokeRect(leftEdgeX + 2, startY, Math.max(4, opW - 4), dir * trackDepth);
+    ctx.beginPath();
+    ctx.moveTo(leftEdgeX + 2, startY + dir * trackDepth * 0.5);
+    ctx.lineTo(rightEdgeX - 2, startY + dir * trackDepth * 0.5);
+    ctx.stroke();
+    ctx.restore();
+    ctx.setLineDash([]);
+    ctx.fillStyle = isGhost ? 'rgba(14,165,233,0.45)' : isSelected ? '#0ea5e9' : '#334155';
+    const barH = Math.max(5, pxThick * 0.56);
+    ctx.fillRect(leftEdgeX, -barH * 0.5, opW, barH);
+    if (opW >= 46) {
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '700 8px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('GARAGE', opCenter, startY + dir * (trackDepth * 0.25 + 1));
+    }
+    ctx.restore();
+    return;
+  }
+
   if (isGhost) {
     ctx.setLineDash([4, 3]);
   }
@@ -537,6 +605,393 @@ function drawFurnitureSymbol(
       ctx.lineTo(sx, d * 0.5);
       ctx.stroke();
     }
+  } else if (item.assetId === 'living-tv-console') {
+    ctx.fillStyle = hexToRgba(color, 0.85);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#1f2937';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-w * 0.42, -d * 0.14, w * 0.84, Math.max(2.5, d * 0.16));
+  } else if (item.assetId === 'living-fireplace') {
+    ctx.fillStyle = hexToRgba(color, 0.85);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
+    ctx.lineWidth = isSelected ? 2.2 : 1.3;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.fillStyle = '#1f2937';
+    ctx.fillRect(-w * 0.3, -d * 0.15, w * 0.6, d * 0.58);
+    ctx.fillStyle = '#ea580c';
+    ctx.beginPath();
+    ctx.ellipse(0, d * 0.14, w * 0.16, d * 0.15, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (item.assetId === 'bed-dresser') {
+    ctx.fillStyle = hexToRgba(color, 0.86);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#3f2e21';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeStyle = 'rgba(15,23,42,0.45)';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(0, -d * 0.5);
+    ctx.lineTo(0, d * 0.5);
+    ctx.stroke();
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(-w * 0.34, d * 0.36, w * 0.18, d * 0.08);
+    ctx.fillRect(w * 0.16, d * 0.36, w * 0.18, d * 0.08);
+  } else if (item.assetId === 'shop-workbench') {
+    ctx.fillStyle = hexToRgba(color, 0.86);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#3f2e21';
+    ctx.lineWidth = isSelected ? 2.2 : 1.3;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    // Pegboard back lip & vise jaw
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, Math.max(2, d * 0.12));
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(w * 0.28, d * 0.38, w * 0.14, d * 0.2);
+  } else if (item.assetId === 'shop-tool-chest') {
+    ctx.fillStyle = hexToRgba(color, 0.9);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#1f2937';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeStyle = '#e5e7eb';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.36, d * 0.36);
+    ctx.lineTo(w * 0.36, d * 0.36);
+    ctx.stroke();
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(-w * 0.55, -d * 0.2, w * 0.06, d * 0.4);
+  } else if (item.assetId === 'shop-rack') {
+    ctx.fillStyle = hexToRgba(color, 0.58);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#1e293b';
+    ctx.lineWidth = isSelected ? 2.2 : 1.3;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.5, -d * 0.5);
+    ctx.lineTo(w * 0.5, d * 0.5);
+    ctx.moveTo(w * 0.5, -d * 0.5);
+    ctx.lineTo(-w * 0.5, d * 0.5);
+    ctx.stroke();
+  } else if (item.assetId === 'shop-table-saw') {
+    ctx.fillStyle = hexToRgba(color, 0.85);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#1e293b';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    // Blade slot + rip fence
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(-1.5, -d * 0.22, 3, d * 0.44);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.18, -d * 0.48);
+    ctx.lineTo(w * 0.18, d * 0.48);
+    ctx.stroke();
+  } else if (item.assetId === 'garage-car') {
+    ctx.fillStyle = hexToRgba(color, 0.82);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#0f172a';
+    ctx.lineWidth = isSelected ? 2.4 : 1.3;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    // Cabin & windshield outline (vehicle faces +X by default)
+    ctx.fillStyle = 'rgba(186,230,253,0.45)';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 0.9;
+    ctx.fillRect(-w * 0.22, -d * 0.38, w * 0.42, d * 0.76);
+    ctx.strokeRect(-w * 0.22, -d * 0.38, w * 0.42, d * 0.76);
+    // Subtle front windshield highlight
+    ctx.fillStyle = 'rgba(15,23,42,0.28)';
+    ctx.fillRect(w * 0.1, -d * 0.36, w * 0.12, d * 0.72);
+    // Tires
+    ctx.fillStyle = '#0f172a';
+    for (const tx of [-w * 0.34, w * 0.24]) {
+      ctx.fillRect(tx, -d * 0.54, w * 0.12, d * 0.08);
+      ctx.fillRect(tx, d * 0.46, w * 0.12, d * 0.08);
+    }
+  } else if (item.assetId === 'garden-potting-bench') {
+    ctx.fillStyle = hexToRgba(color, 0.84);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#4a3525';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    // Terracotta pots
+    ctx.fillStyle = '#b45309';
+    for (const px of [-w * 0.28, -w * 0.08]) {
+      ctx.beginPath();
+      ctx.arc(px, 0, Math.max(2, d * 0.14), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#4f772d';
+    ctx.beginPath();
+    ctx.arc(w * 0.24, 0, Math.max(2.5, d * 0.18), 0, Math.PI * 2);
+    ctx.fill();
+  } else if (item.assetId === 'out-garage') {
+    ctx.fillStyle = hexToRgba('#cbd5e1', 0.65);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#1e293b';
+    ctx.lineWidth = isSelected ? 2.8 : 1.8;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    // Roof ridge line + subtle slope shading
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.5, 0);
+    ctx.lineTo(w * 0.5, 0);
+    ctx.stroke();
+    // Double bay indicators on front (+Z) edge
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(-w * 0.42, d * 0.42, w * 0.36, Math.max(3, d * 0.08));
+    ctx.fillRect(w * 0.06, d * 0.42, w * 0.36, Math.max(3, d * 0.08));
+    if (w >= 48) {
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '700 9px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('GARAGE', 0, -d * 0.16);
+    }
+  } else if (item.assetId === 'out-shed') {
+    ctx.fillStyle = hexToRgba(color, 0.55);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#3f2e21';
+    ctx.lineWidth = isSelected ? 2.6 : 1.6;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeStyle = '#4d392b';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.5, 0);
+    ctx.lineTo(w * 0.5, 0);
+    ctx.stroke();
+    if (w >= 40) {
+      ctx.fillStyle = '#1e293b';
+      ctx.font = '700 8px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('SHED', 0, -d * 0.18);
+    }
+  } else if (item.assetId === 'out-greenhouse') {
+    ctx.fillStyle = hexToRgba(color, 0.48);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#0369a1';
+    ctx.lineWidth = isSelected ? 2.6 : 1.5;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    // Mullion grid
+    ctx.strokeStyle = hexToRgba('#0369a1', 0.45);
+    ctx.lineWidth = 0.85;
+    for (const fx of [-w * 0.25, 0, w * 0.25]) {
+      ctx.beginPath();
+      ctx.moveTo(fx, -d * 0.5);
+      ctx.lineTo(fx, d * 0.5);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.5, 0);
+    ctx.lineTo(w * 0.5, 0);
+    ctx.stroke();
+  } else if (item.assetId === 'out-pergola') {
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#7c4d2b';
+    ctx.lineWidth = isSelected ? 2.4 : 1.4;
+    ctx.fillStyle = hexToRgba(color, 0.16);
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    // Open rafters
+    const slats = 7;
+    ctx.lineWidth = 1.0;
+    for (let i = 1; i < slats; i++) {
+      const rx = -w * 0.5 + (w * i) / slats;
+      ctx.beginPath();
+      ctx.moveTo(rx, -d * 0.52);
+      ctx.lineTo(rx, d * 0.52);
+      ctx.stroke();
+    }
+    // 4 corner posts
+    ctx.fillStyle = '#5c381f';
+    const ps = Math.max(3, Math.min(w, d) * 0.06);
+    for (const px of [-w * 0.46, w * 0.46 - ps]) {
+      for (const py of [-d * 0.46, d * 0.46 - ps]) {
+        ctx.fillRect(px, py, ps, ps);
+      }
+    }
+  } else if (item.assetId === 'out-porch') {
+    ctx.fillStyle = hexToRgba(color, 0.42);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#4a3525';
+    ctx.lineWidth = isSelected ? 2.6 : 1.6;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeStyle = hexToRgba('#3f2e21', 0.65);
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.5, -d * 0.5);
+    ctx.lineTo(w * 0.5, d * 0.5);
+    ctx.moveTo(w * 0.5, -d * 0.5);
+    ctx.lineTo(-w * 0.5, d * 0.5);
+    ctx.stroke();
+    if (w >= 46) {
+      ctx.fillStyle = '#1e293b';
+      ctx.font = '700 8px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('PORCH', 0, 0);
+    }
+  } else if (item.assetId === 'outdoor-gas-grill') {
+    ctx.fillStyle = '#cbd5e1';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#1e293b';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    // Center hood
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(-w * 0.25, -d * 0.44, w * 0.5, d * 0.88);
+    ctx.strokeRect(-w * 0.25, -d * 0.44, w * 0.5, d * 0.88);
+  } else if (item.assetId === 'outdoor-offset-smoker') {
+    ctx.fillStyle = hexToRgba(color, 0.92);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#0f172a';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    // Main barrel + firebox
+    ctx.fillRect(-w * 0.48, -d * 0.34, w * 0.68, d * 0.68);
+    ctx.strokeRect(-w * 0.48, -d * 0.34, w * 0.68, d * 0.68);
+    ctx.fillRect(w * 0.2, -d * 0.28, w * 0.28, d * 0.56);
+    ctx.strokeRect(w * 0.2, -d * 0.28, w * 0.28, d * 0.56);
+    // Chimney stack dot
+    ctx.beginPath();
+    ctx.arc(-w * 0.4, -d * 0.12, Math.max(2, d * 0.14), 0, Math.PI * 2);
+    ctx.fillStyle = '#64748b';
+    ctx.fill();
+  } else if (item.assetId === 'outdoor-kamado') {
+    ctx.fillStyle = '#9c6d45';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#3f2e21';
+    ctx.lineWidth = isSelected ? 2.2 : 1.1;
+    ctx.fillRect(-w * 0.5, -d * 0.42, w, d * 0.84);
+    ctx.strokeRect(-w * 0.5, -d * 0.42, w, d * 0.84);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.min(w, d) * 0.38, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(color, 0.95);
+    ctx.fill();
+    ctx.strokeStyle = '#1f2937';
+    ctx.stroke();
+  } else if (item.assetId === 'outdoor-picnic-table') {
+    ctx.fillStyle = hexToRgba(color, 0.88);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#4a3525';
+    ctx.lineWidth = isSelected ? 2.2 : 1.1;
+    // Benches
+    ctx.fillRect(-w * 0.48, -d * 0.48, w * 0.96, d * 0.18);
+    ctx.strokeRect(-w * 0.48, -d * 0.48, w * 0.96, d * 0.18);
+    ctx.fillRect(-w * 0.48, d * 0.3, w * 0.96, d * 0.18);
+    ctx.strokeRect(-w * 0.48, d * 0.3, w * 0.96, d * 0.18);
+    // Tabletop
+    ctx.fillRect(-w * 0.48, -d * 0.22, w * 0.96, d * 0.44);
+    ctx.strokeRect(-w * 0.48, -d * 0.22, w * 0.96, d * 0.44);
+  } else if (item.assetId === 'outdoor-firepit') {
+    const r = w * 0.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(color, 0.82);
+    ctx.fill();
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.52, 0, Math.PI * 2);
+    ctx.fillStyle = '#ea580c';
+    ctx.fill();
+  } else if (item.assetId === 'water-pond') {
+    ctx.beginPath();
+    ctx.ellipse(0, 0, w * 0.48, d * 0.46, 0, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(color, 0.62);
+    ctx.fill();
+    ctx.lineWidth = isSelected ? 2.6 : 1.5;
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#475569';
+    ctx.stroke();
+    // Ripples
+    ctx.strokeStyle = 'rgba(224,242,254,0.75)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(-w * 0.08, -d * 0.04, w * 0.22, d * 0.18, 0.2, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (item.assetId === 'water-stream') {
+    ctx.fillStyle = hexToRgba(color, 0.65);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#475569';
+    ctx.lineWidth = isSelected ? 2.4 : 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.5, -d * 0.28);
+    ctx.quadraticCurveTo(0, -d * 0.55, w * 0.5, -d * 0.2);
+    ctx.lineTo(w * 0.5, d * 0.32);
+    ctx.quadraticCurveTo(0, d * 0.05, -w * 0.5, d * 0.38);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (item.assetId === 'rock-boulders') {
+    ctx.fillStyle = hexToRgba(color, 0.84);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
+    ctx.lineWidth = isSelected ? 2.2 : 1.1;
+    for (const [rx, ry, rad] of [
+      [-w * 0.18, -d * 0.06, Math.min(w, d) * 0.34],
+      [w * 0.22, d * 0.12, Math.min(w, d) * 0.26],
+      [w * 0.14, -d * 0.2, Math.min(w, d) * 0.2],
+    ] as const) {
+      ctx.beginPath();
+      ctx.arc(rx, ry, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (item.assetId === 'garden-raised-bed') {
+    ctx.fillStyle = '#5c4033';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#7c4d2b';
+    ctx.lineWidth = isSelected ? 2.8 : 2.5;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    // Veggie plant rows
+    ctx.fillStyle = '#4e753e';
+    for (const gx of [-w * 0.3, -w * 0.1, w * 0.1, w * 0.3]) {
+      for (const gy of [-d * 0.2, d * 0.2]) {
+        ctx.beginPath();
+        ctx.arc(gx, gy, Math.max(2, Math.min(w, d) * 0.12), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (item.assetId === 'garden-flower-bed') {
+    ctx.fillStyle = '#6f523b';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#3f6212';
+    ctx.lineWidth = isSelected ? 2.4 : 1.4;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    const blooms = ['#f472b6', '#facc15', '#c084fc', '#fb923c', '#f8fafc', '#f472b6'];
+    blooms.forEach((c, idx) => {
+      const bx = -w * 0.32 + (idx % 3) * w * 0.32;
+      const by = idx < 3 ? -d * 0.18 : d * 0.2;
+      ctx.beginPath();
+      ctx.arc(bx, by, Math.max(2.2, Math.min(w, d) * 0.11), 0, Math.PI * 2);
+      ctx.fillStyle = c;
+      ctx.fill();
+    });
+  } else if (item.assetId === 'tree-pine') {
+    const r = w * 0.5;
+    ctx.beginPath();
+    const spikes = 12;
+    for (let i = 0; i < spikes * 2; i++) {
+      const rad = i % 2 === 0 ? r : r * 0.72;
+      const ang = (i * Math.PI) / spikes;
+      const px = Math.cos(ang) * rad;
+      const py = Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = hexToRgba(color, 0.5);
+    ctx.fill();
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#1e3523';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(2, r * 0.12), 0, Math.PI * 2);
+    ctx.fillStyle = '#4a3525';
+    ctx.fill();
   } else {
     ctx.fillStyle = hexToRgba(color, 0.72);
     ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
@@ -567,9 +1022,12 @@ export const Editor2D: React.FC = () => {
   const placingAssetId = useProjectStore((s) => s.placingAssetId);
   const placingRotationY = useProjectStore((s) => s.placingRotationY);
   const placingDoorHinge = useProjectStore((s) => s.placingDoorHinge);
+  const placingDoorStyle = useProjectStore((s) => s.placingDoorStyle);
+  const parcelFitVersion = useProjectStore((s) => s.parcelFitVersion);
   const selection = useProjectStore((s) => s.selection);
 
   const setActiveTool = useProjectStore((s) => s.setActiveTool);
+  const setPlacingDoorStyle = useProjectStore((s) => s.setPlacingDoorStyle);
   const setSelection = useProjectStore((s) => s.setSelection);
   const pushHistorySnapshot = useProjectStore((s) => s.pushHistorySnapshot);
   const addWall = useProjectStore((s) => s.addWall);
@@ -591,6 +1049,7 @@ export const Editor2D: React.FC = () => {
 
   const dragRef = useRef<DragState | null>(null);
   const hasAutoFitRef = useRef(false);
+  const lastFitVersionRef = useRef(0);
 
   // Clear in-progress drawing chains when switching tools
   useEffect(() => {
@@ -642,7 +1101,7 @@ export const Editor2D: React.FC = () => {
     const pad = 0.86;
     const ppmX = (canvasSize.width * pad) / bw;
     const ppmZ = (canvasSize.height * pad) / bd;
-    const nextPpm = Math.max(10, Math.min(80, Math.min(ppmX, ppmZ)));
+    const nextPpm = Math.max(2.0, Math.min(80, Math.min(ppmX, ppmZ)));
     setCamera({
       panX: (bounds.minX + bounds.maxX) * 0.5,
       panZ: (bounds.minZ + bounds.maxZ) * 0.5,
@@ -657,6 +1116,14 @@ export const Editor2D: React.FC = () => {
       zoomToFit();
     }
   }, [canvasSize.height, canvasSize.width, zoomToFit]);
+
+  // Re-fit when a lot preset requests it via parcelFitVersion
+  useEffect(() => {
+    if (parcelFitVersion > 0 && parcelFitVersion !== lastFitVersionRef.current) {
+      lastFitVersionRef.current = parcelFitVersion;
+      zoomToFit();
+    }
+  }, [parcelFitVersion, zoomToFit]);
 
   const worldToScreen = useCallback(
     (wx: number, wz: number): { sx: number; sy: number } => ({
@@ -728,18 +1195,25 @@ export const Editor2D: React.FC = () => {
       pBotRight.sy - pTopLeft.sy,
     );
 
-    // 2. Drafting Grid
+    // 2. Adaptive Drafting Grid (scales cleanly up to 5-acre parcels)
     const gridStep = Math.max(0.1, project.settings.gridSize);
-    const majorEvery = project.units === 'imperial' ? Math.max(1, Math.round(1.2192 / gridStep)) : 4;
+    let majorStep =
+      project.units === 'imperial' ? Math.max(gridStep, 1.2192) : Math.max(gridStep, 1.0);
+    while (majorStep * camera.ppm < 26 && majorStep < 200) {
+      majorStep *= 2;
+    }
+    const majorEvery = Math.max(1, Math.round(majorStep / gridStep));
+    const drawMinor = gridStep * camera.ppm >= 10;
+    const stepStride = drawMinor ? 1 : majorEvery;
+
     const minWorld = screenToWorld(0, 0);
     const maxWorld = screenToWorld(canvasSize.width, canvasSize.height);
-    const startIdxX = Math.floor(minWorld.x / gridStep);
-    const endIdxX = Math.ceil(maxWorld.x / gridStep);
-    const startIdxZ = Math.floor(minWorld.z / gridStep);
-    const endIdxZ = Math.ceil(maxWorld.z / gridStep);
+    const startIdxX = Math.floor(minWorld.x / (gridStep * stepStride)) * stepStride;
+    const endIdxX = Math.ceil(maxWorld.x / (gridStep * stepStride)) * stepStride;
+    const startIdxZ = Math.floor(minWorld.z / (gridStep * stepStride)) * stepStride;
+    const endIdxZ = Math.ceil(maxWorld.z / (gridStep * stepStride)) * stepStride;
 
-    const drawMinor = gridStep * camera.ppm >= 10;
-    for (let i = startIdxX; i <= endIdxX; i++) {
+    for (let i = startIdxX; i <= endIdxX; i += stepStride) {
       const isMajor = i % majorEvery === 0;
       if (!isMajor && !drawMinor) continue;
       const sx = worldToScreen(i * gridStep, 0).sx;
@@ -750,7 +1224,7 @@ export const Editor2D: React.FC = () => {
       ctx.lineWidth = isMajor ? 1 : 0.6;
       ctx.stroke();
     }
-    for (let j = startIdxZ; j <= endIdxZ; j++) {
+    for (let j = startIdxZ; j <= endIdxZ; j += stepStride) {
       const isMajor = j % majorEvery === 0;
       if (!isMajor && !drawMinor) continue;
       const sy = worldToScreen(0, j * gridStep).sy;
@@ -776,11 +1250,13 @@ export const Editor2D: React.FC = () => {
     ctx.restore();
 
     // Parcel dimension label
+    const pw = pb.maxX - pb.minX;
+    const pd = pb.maxZ - pb.minZ;
     ctx.fillStyle = '#475569';
     ctx.font = '600 10px ui-monospace, SFMono-Regular, monospace';
     ctx.textAlign = 'center';
     ctx.fillText(
-      `PARCEL ${formatLength(pb.maxX - pb.minX, project.units)} × ${formatLength(pb.maxZ - pb.minZ, project.units)}`,
+      `PARCEL ${formatLength(pw, project.units)} × ${formatLength(pd, project.units)} (${formatLotAcresShort(pw * pd, project.units)})`,
       (pTopLeft.sx + pBotRight.sx) * 0.5,
       pTopLeft.sy - 8,
     );
@@ -970,8 +1446,20 @@ export const Editor2D: React.FC = () => {
       if (op.type === 'door') {
         const hingeLeft = op.swing !== 'right';
         const swingSide: DoorSwingSide = op.swingSide ?? 'in';
-        const isDouble = opW >= 1.45 * camera.ppm;
-        drawDoorSymbol(ctx, opCenter, opW, pxThick, hingeLeft, swingSide, isDouble, isSel, false);
+        const doorStyle: DoorStyle = op.doorStyle ?? 'standard';
+        const isDouble = doorStyle === 'standard' && opW >= 1.45 * camera.ppm;
+        drawDoorSymbol(
+          ctx,
+          opCenter,
+          opW,
+          pxThick,
+          hingeLeft,
+          swingSide,
+          isDouble,
+          isSel,
+          false,
+          doorStyle,
+        );
       } else {
         // Window glazing lines
         ctx.strokeStyle = isSel ? '#0ea5e9' : '#0284c7';
@@ -1052,7 +1540,16 @@ export const Editor2D: React.FC = () => {
         const hit = findNearestWallHit(cursorWorld, activeTool === 'door' ? 1.1 : 0.65);
         if (hit) {
           const len = wallLength(hit.wall);
-          const defaultW = activeTool === 'door' ? Math.min(0.9144, len * 0.6) : Math.min(1.524, len * 0.6);
+          const defaultW =
+            activeTool === 'door'
+              ? placingDoorStyle === 'garage'
+                ? len >= 6.0
+                  ? 4.8768
+                  : Math.min(2.7432, len * 0.78)
+                : placingDoorStyle === 'sliding'
+                  ? Math.min(1.8288, len * 0.7)
+                  : Math.min(0.9144, len * 0.6)
+              : Math.min(1.524, len * 0.6);
           const clamped = clampOpeningToWall(hit.along, defaultW, len);
           const s1 = worldToScreen(hit.wall.start.x, hit.wall.start.z);
           const angle = -wallAngle(hit.wall);
@@ -1078,6 +1575,7 @@ export const Editor2D: React.FC = () => {
               false,
               true,
               true,
+              placingDoorStyle,
             );
           }
           ctx.restore();
@@ -1139,6 +1637,7 @@ export const Editor2D: React.FC = () => {
     getSnappedPoint,
     placingAssetId,
     placingDoorHinge,
+    placingDoorStyle,
     placingRotationY,
     polyPoints,
     project,
@@ -1202,6 +1701,7 @@ export const Editor2D: React.FC = () => {
           addOpening(hit.wall.id, 'door', hit.along, {
             swing: placingDoorHinge,
             swingSide,
+            doorStyle: placingDoorStyle,
           });
         } else {
           addOpening(hit.wall.id, 'window', hit.along);
@@ -1467,7 +1967,7 @@ export const Editor2D: React.FC = () => {
     const factor = e.deltaY < 0 ? 1.12 : 0.89;
 
     setCamera((prev) => {
-      const nextPpm = Math.max(8, Math.min(180, prev.ppm * factor));
+      const nextPpm = Math.max(2.0, Math.min(180, prev.ppm * factor));
       const nextPanX = before.x - (sx - canvasSize.width * 0.5) / nextPpm;
       const nextPanZ = before.z - (sy - canvasSize.height * 0.5) / nextPpm;
       return { panX: nextPanX, panZ: nextPanZ, ppm: nextPpm };
@@ -1564,15 +2064,49 @@ export const Editor2D: React.FC = () => {
 
       {/* Active tool hint pill */}
       {activeTool !== 'select' && (
-        <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full border border-studio-border bg-studio-bar/90 px-3.5 py-1.5 text-xs font-medium text-studio-text shadow-lg backdrop-blur-sm">
-          {activeTool === 'wall' && 'Click to place wall corners · Right-click or Esc to finish chain'}
-          {activeTool === 'door' &&
-            'Move cursor to either side of a wall to set swing direction · Press R to flip hinge · Click to place'}
-          {activeTool === 'window' && 'Click any wall to place a window opening'}
-          {activeTool === 'room' && 'Click room corners · Double-click or click first point to close'}
-          {activeTool === 'hardscape' && 'Click patio corners · Double-click or click first point to close'}
-          {(activeTool === 'place-decor' || activeTool === 'place-foliage') &&
-            'Click to drop item · Press R to rotate 45° · Esc to cancel'}
+        <div className="pointer-events-none absolute left-1/2 top-3 flex -translate-x-1/2 flex-col items-center gap-1.5">
+          <div className="rounded-full border border-studio-border bg-studio-bar/90 px-3.5 py-1.5 text-xs font-medium text-studio-text shadow-lg backdrop-blur-sm">
+            {activeTool === 'wall' && 'Click to place wall corners · Right-click or Esc to finish chain'}
+            {activeTool === 'door' &&
+              placingDoorStyle === 'standard' &&
+              'Move cursor to either side of a wall to set swing direction · Press R to flip hinge · Click to place'}
+            {activeTool === 'door' &&
+              placingDoorStyle === 'sliding' &&
+              'Click any wall to place a 6\' sliding glass patio door'}
+            {activeTool === 'door' &&
+              placingDoorStyle === 'garage' &&
+              'Move cursor to set interior rail side · Click any wall to place a garage door'}
+            {activeTool === 'window' && 'Click any wall to place a window opening'}
+            {activeTool === 'room' && 'Click room corners · Double-click or click first point to close'}
+            {activeTool === 'hardscape' &&
+              'Click patio, path, or pond corners · Double-click or click first point to close'}
+            {(activeTool === 'place-decor' || activeTool === 'place-foliage') &&
+              'Click to drop item · Press R to rotate 45° · Esc to cancel'}
+          </div>
+          {activeTool === 'door' && (
+            <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-studio-border bg-studio-bar/95 p-1 shadow-lg backdrop-blur-sm">
+              {(
+                [
+                  { id: 'standard', label: 'Standard' },
+                  { id: 'sliding', label: 'Sliding Glass' },
+                  { id: 'garage', label: 'Garage' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPlacingDoorStyle(opt.id)}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    placingDoorStyle === opt.id
+                      ? 'bg-blueprint-500 text-white'
+                      : 'text-studio-muted hover:text-studio-text'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -1581,7 +2115,7 @@ export const Editor2D: React.FC = () => {
         <button
           type="button"
           title="Zoom Out"
-          onClick={() => setCamera((c) => ({ ...c, ppm: Math.max(8, c.ppm * 0.82) }))}
+          onClick={() => setCamera((c) => ({ ...c, ppm: Math.max(2.0, c.ppm * 0.82) }))}
           className="rounded p-1 hover:bg-studio-hover hover:text-studio-text"
         >
           <Minus className="h-3.5 w-3.5" />

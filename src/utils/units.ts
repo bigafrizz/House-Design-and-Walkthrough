@@ -3,6 +3,9 @@ import type { UnitSystem } from '../types/project';
 export const FEET_TO_METERS = 0.3048;
 export const INCHES_TO_METERS = 0.0254;
 export const SQM_TO_SQFT = 10.7639104167;
+export const SQM_PER_ACRE = 4046.8564224;
+export const MAX_PARCEL_ACRES = 5;
+export const MAX_PARCEL_AREA_SQM = MAX_PARCEL_ACRES * SQM_PER_ACRE;
 
 export function ft(feet: number): number {
   return Number((feet * FEET_TO_METERS).toFixed(4));
@@ -11,6 +14,22 @@ export function ft(feet: number): number {
 export function inches(val: number): number {
   return Number((val * INCHES_TO_METERS).toFixed(4));
 }
+
+export interface LotSizePreset {
+  id: string;
+  label: string;
+  widthMeters: number;
+  depthMeters: number;
+}
+
+export const LOT_SIZE_PRESETS: LotSizePreset[] = [
+  { id: 'suburban', label: '0.15 ac', widthMeters: ft(85), depthMeters: ft(72) },
+  { id: 'quarter', label: '0.25 ac', widthMeters: ft(110), depthMeters: ft(100) },
+  { id: 'half', label: '0.5 ac', widthMeters: ft(150), depthMeters: ft(145) },
+  { id: 'one', label: '1 ac', widthMeters: ft(210), depthMeters: ft(208) },
+  { id: 'two-half', label: '2.5 ac', widthMeters: ft(330), depthMeters: ft(330) },
+  { id: 'five', label: '5 ac (Max)', widthMeters: ft(467), depthMeters: ft(466) },
+];
 
 export function formatLength(meters: number, units: UnitSystem): string {
   const safe = Number.isFinite(meters) ? Math.max(0, meters) : 0;
@@ -48,6 +67,30 @@ export function formatArea(sqMeters: number, units: UnitSystem): string {
     return `${safe.toFixed(1)} m²`;
   }
   return `${Math.round(safe * SQM_TO_SQFT).toLocaleString('en-US')} sq ft`;
+}
+
+export function formatLotArea(sqMeters: number, units: UnitSystem): string {
+  const safe = Number.isFinite(sqMeters) ? Math.max(0, sqMeters) : 0;
+  if (units === 'metric') {
+    if (safe >= 1000) {
+      return `${(safe / 10000).toFixed(2)} ha (${Math.round(safe).toLocaleString('en-US')} m²)`;
+    }
+    return `${Math.round(safe).toLocaleString('en-US')} m²`;
+  }
+  const acres = safe / SQM_PER_ACRE;
+  const sqFt = Math.round(safe * SQM_TO_SQFT);
+  if (acres >= 0.1) {
+    return `${acres.toFixed(2)} ac (${sqFt.toLocaleString('en-US')} sq ft)`;
+  }
+  return `${sqFt.toLocaleString('en-US')} sq ft`;
+}
+
+export function formatLotAcresShort(sqMeters: number, units: UnitSystem): string {
+  const safe = Number.isFinite(sqMeters) ? Math.max(0, sqMeters) : 0;
+  if (units === 'metric') {
+    return `${(safe / 10000).toFixed(2)} ha`;
+  }
+  return `${(safe / SQM_PER_ACRE).toFixed(2)} ac`;
 }
 
 /** Convert internal meters to feet (imperial) or meters (metric) for numeric inputs */

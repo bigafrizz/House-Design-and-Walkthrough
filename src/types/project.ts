@@ -21,7 +21,9 @@ export type TextureKind =
   | 'stone'
   | 'carpet'
   | 'grass'
-  | 'decking';
+  | 'decking'
+  | 'water'
+  | 'mulch';
 
 export interface MaterialDefinition {
   id: string;
@@ -48,6 +50,7 @@ export interface Wall {
 export type OpeningType = 'door' | 'window';
 export type DoorHinge = 'left' | 'right';
 export type DoorSwingSide = 'in' | 'out';
+export type DoorStyle = 'standard' | 'sliding' | 'garage';
 
 export interface Opening {
   id: string;
@@ -58,6 +61,10 @@ export interface Opening {
   width: number;
   height: number;
   sillHeight: number;
+  /** Door style: standard hinged, sliding glass patio door, or overhead garage bay door */
+  doorStyle?: DoorStyle;
+  /** Whether a garage door is retracted open (also controls walkthrough collision) */
+  doorOpen?: boolean;
   /** Which jamb the door is hinged on when viewed from wall local +Z ('in') side */
   swing?: DoorHinge;
   /** Which side of the wall the door opens toward ('in' = local +Z, 'out' = local -Z) */

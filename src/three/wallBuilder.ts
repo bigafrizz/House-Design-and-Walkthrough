@@ -226,13 +226,176 @@ export function buildWallGroup(
     opGroup.add(headJamb);
 
     if (op.type === 'door') {
-      // Hinged door leaf slightly ajar (+24 deg) so walkthrough feels inviting
+      const doorStyle = op.doorStyle ?? 'standard';
       const leafThickness = 0.044;
       const isDouble = opW >= 1.45;
       const hingeAtLeft = op.swing !== 'right';
       const swingDir = op.swingSide === 'out' ? -1 : 1;
 
-      if (isDouble) {
+      if (doorStyle === 'sliding') {
+        // Aluminum/dark top & bottom tracks
+        const topTrack = new THREE.Mesh(
+          new THREE.BoxGeometry(opW, 0.048, wall.thickness * 0.65),
+          frameDarkMat,
+        );
+        topTrack.position.set(centerU, op.yTop - 0.024, 0);
+        topTrack.userData = tag;
+        opGroup.add(topTrack);
+
+        const botTrack = new THREE.Mesh(
+          new THREE.BoxGeometry(opW, 0.036, wall.thickness * 0.65),
+          frameDarkMat,
+        );
+        botTrack.position.set(centerU, op.yBottom + 0.018, 0);
+        botTrack.userData = tag;
+        opGroup.add(botTrack);
+
+        // Two overlapping slim-stile glass panels (right panel slid partially open)
+        const panelW = opW * 0.52;
+        const panelH = opH - 0.08;
+        const panelY = op.yBottom + 0.036 + panelH * 0.5;
+        const addSlidingPanel = (cx: number, cz: number, withHandle: boolean) => {
+          const stileW = 0.055;
+          const leftStile = new THREE.Mesh(
+            new THREE.BoxGeometry(stileW, panelH, 0.038),
+            frameDarkMat,
+          );
+          leftStile.position.set(cx - panelW * 0.5 + stileW * 0.5, panelY, cz);
+          leftStile.castShadow = true;
+          leftStile.userData = tag;
+          opGroup.add(leftStile);
+
+          const rightStile = new THREE.Mesh(
+            new THREE.BoxGeometry(stileW, panelH, 0.038),
+            frameDarkMat,
+          );
+          rightStile.position.set(cx + panelW * 0.5 - stileW * 0.5, panelY, cz);
+          rightStile.castShadow = true;
+          rightStile.userData = tag;
+          opGroup.add(rightStile);
+
+          const topRail = new THREE.Mesh(
+            new THREE.BoxGeometry(panelW, 0.06, 0.038),
+            frameDarkMat,
+          );
+          topRail.position.set(cx, panelY + panelH * 0.5 - 0.03, cz);
+          topRail.userData = tag;
+          opGroup.add(topRail);
+
+          const botRail = new THREE.Mesh(
+            new THREE.BoxGeometry(panelW, 0.075, 0.038),
+            frameDarkMat,
+          );
+          botRail.position.set(cx, panelY - panelH * 0.5 + 0.0375, cz);
+          botRail.userData = tag;
+          opGroup.add(botRail);
+
+          const pane = new THREE.Mesh(
+            new THREE.PlaneGeometry(panelW - stileW * 2, panelH - 0.135),
+            glassMat,
+          );
+          pane.position.set(cx, panelY + 0.008, cz);
+          pane.userData = tag;
+          opGroup.add(pane);
+
+          if (withHandle) {
+            const pull = new THREE.Mesh(
+              new THREE.BoxGeometry(0.02, 0.24, 0.065),
+              handleMat,
+            );
+            pull.position.set(cx - panelW * 0.5 + 0.075, 1.0, cz + 0.025);
+            pull.userData = tag;
+            opGroup.add(pull);
+          }
+        };
+
+        // Fixed panel on left (-Z side), sliding panel offset inward (+Z) and slid slightly left
+        addSlidingPanel(op.uStart + panelW * 0.5, -0.026, false);
+        const slideOffset = Math.min(opW * 0.18, opW - panelW);
+        addSlidingPanel(op.uEnd - panelW * 0.5 - slideOffset, 0.026, true);
+      } else if (doorStyle === 'garage') {
+        const railMat = new THREE.MeshStandardMaterial({
+          color: '#6b7280',
+          metalness: 0.72,
+          roughness: 0.35,
+        });
+        const panelMat = new THREE.MeshStandardMaterial({
+          color: isOpSelected ? '#e0f2fe' : '#e8e6e1',
+          roughness: 0.52,
+          metalness: 0.08,
+        });
+        const trackLen = Math.min(2.2, opH * 0.96);
+
+        if (op.doorOpen) {
+          // Retracted overhead sectional door tucked horizontally toward swingDir (+Z = 'in', -Z = 'out')
+          const slabZ = swingDir * (wall.thickness * 0.5 + trackLen * 0.5);
+          const overheadSlab = new THREE.Mesh(
+            new THREE.BoxGeometry(opW - 0.04, 0.06, trackLen),
+            panelMat,
+          );
+          overheadSlab.position.set(centerU, op.yTop - 0.04, slabZ);
+          overheadSlab.castShadow = true;
+          overheadSlab.receiveShadow = true;
+          overheadSlab.userData = tag;
+          opGroup.add(overheadSlab);
+
+          for (const rx of [op.uStart + 0.04, op.uEnd - 0.04]) {
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, trackLen + 0.08), railMat);
+            rail.position.set(rx, op.yTop - 0.06, slabZ);
+            rail.userData = tag;
+            opGroup.add(rail);
+          }
+        } else {
+          // 4 stacked horizontal sectional panels + top window lites + center handle
+          const sectionCount = 4;
+          const secH = opH / sectionCount;
+          for (let i = 0; i < sectionCount; i++) {
+            const sy = op.yBottom + secH * (i + 0.5);
+            const panel = new THREE.Mesh(
+              new THREE.BoxGeometry(opW - 0.03, secH - 0.018, 0.055),
+              panelMat,
+            );
+            panel.position.set(centerU, sy, 0);
+            panel.castShadow = true;
+            panel.receiveShadow = true;
+            panel.userData = tag;
+            opGroup.add(panel);
+
+            // Top section frosted window lites
+            if (i === sectionCount - 1) {
+              const lites = opW >= 3.6 ? 4 : 2;
+              const spacing = (opW - 0.25) / lites;
+              const liteW = Math.min(0.62, spacing * 0.72);
+              for (let k = 0; k < lites; k++) {
+                const lx = op.uStart + 0.125 + spacing * (k + 0.5);
+                const lite = new THREE.Mesh(
+                  new THREE.BoxGeometry(liteW, secH * 0.42, 0.068),
+                  glassMat,
+                );
+                lite.position.set(lx, sy, 0);
+                lite.userData = tag;
+                opGroup.add(lite);
+                const trim = new THREE.Mesh(
+                  new THREE.BoxGeometry(liteW + 0.04, secH * 0.42 + 0.04, 0.062),
+                  frameDarkMat,
+                );
+                trim.position.set(lx, sy, -0.002);
+                trim.userData = tag;
+                opGroup.add(trim);
+              }
+            }
+          }
+
+          // Exterior lift handle on lower panel (opposite overhead rail side)
+          const handle = new THREE.Mesh(
+            new THREE.BoxGeometry(0.18, 0.035, 0.035),
+            frameDarkMat,
+          );
+          handle.position.set(centerU, op.yBottom + secH * 0.65, -swingDir * 0.04);
+          handle.userData = tag;
+          opGroup.add(handle);
+        }
+      } else if (isDouble) {
         const panelW = opW * 0.5 - 0.015;
         for (const side of [-1, 1] as const) {
           const pivot = new THREE.Group();

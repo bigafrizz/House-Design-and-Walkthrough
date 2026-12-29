@@ -142,6 +142,7 @@ export function createSampleProject(): ProjectData {
         sillHeight: 0,
         swing: 'left',
         swingSide: 'out',
+        doorStyle: 'sliding',
         trimId: 'paint-espresso',
       },
       {
@@ -457,6 +458,15 @@ export function createSampleProject(): ProjectData {
           position: { x: ft(-14.2), y: 0, z: ft(-24.8) },
           rotationY: 0.6,
           scale: 1.05,
+          snapTarget: 'floor',
+        },
+        {
+          id: 'fol-gas-grill',
+          assetId: 'outdoor-gas-grill',
+          label: 'Stainless Gas Grill',
+          position: { x: ft(4.5), y: 0, z: ft(-24.5) },
+          rotationY: 0,
+          scale: 1.0,
           snapTarget: 'floor',
         },
       ],

@@ -3,6 +3,7 @@ import { findSurfaceElevationAt, getAssetMeta, resolveMaterial } from '../data/c
 import { createBlankProject, createSampleProject } from '../data/samplePlan';
 import type {
   DoorHinge,
+  DoorStyle,
   DoorSwingSide,
   EditorTool,
   Hardscape,
@@ -24,6 +25,7 @@ import type {
 } from '../types/project';
 import { clampOpeningToWall, wallLength } from '../utils/geometry';
 import { loadFromLocalStorage, saveToLocalStorage } from '../utils/projectIO';
+import { MAX_PARCEL_AREA_SQM } from '../utils/units';
 
 const MAX_HISTORY = 50;
 
@@ -66,6 +68,8 @@ interface ProjectStore {
   placingAssetId: string | null;
   placingRotationY: number;
   placingDoorHinge: DoorHinge;
+  placingDoorStyle: DoorStyle;
+  parcelFitVersion: number;
   selection: Selection | null;
   activeWallSide: WallSide;
   sidebarTab: SidebarTab;
@@ -76,6 +80,7 @@ interface ProjectStore {
   setActiveTool: (tool: EditorTool, assetId?: string | null) => void;
   rotatePlacingAsset: (deltaRadians?: number) => void;
   togglePlacingDoorHinge: () => void;
+  setPlacingDoorStyle: (style: DoorStyle) => void;
   setSelection: (selection: Selection | null) => void;
   setActiveWallSide: (side: WallSide) => void;
   setSidebarTab: (tab: SidebarTab) => void;
@@ -110,7 +115,7 @@ interface ProjectStore {
     wallId: string,
     type: 'door' | 'window',
     offset: number,
-    options?: { swing?: DoorHinge; swingSide?: DoorSwingSide },
+    options?: { swing?: DoorHinge; swingSide?: DoorSwingSide; doorStyle?: DoorStyle },
   ) => Opening | null;
   updateOpening: (id: string, patch: Partial<Opening>, recordHistory?: boolean) => void;
   deleteOpening: (id: string) => void;
@@ -124,7 +129,7 @@ interface ProjectStore {
   addHardscape: (polygon: Point2D[], name?: string, materialId?: string) => Hardscape;
   updateHardscape: (id: string, patch: Partial<Hardscape>) => void;
   deleteHardscape: (id: string) => void;
-  updateParcelBounds: (widthMeters: number, depthMeters: number) => void;
+  updateParcelBounds: (widthMeters: number, depthMeters: number, triggerFit?: boolean) => void;
   updateTerrainMaterial: (materialId: string) => void;
 
   // Decor & Foliage
@@ -243,6 +248,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   placingAssetId: null,
   placingRotationY: 0,
   placingDoorHinge: 'left',
+  placingDoorStyle: 'standard',
+  parcelFitVersion: 0,
   selection: null,
   activeWallSide: 'interior',
   sidebarTab: 'inspect',
@@ -266,6 +273,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     set((state) => ({
       placingDoorHinge: state.placingDoorHinge === 'left' ? 'right' : 'left',
     })),
+
+  setPlacingDoorStyle: (style) => set({ placingDoorStyle: style }),
 
   setSelection: (selection) =>
     set((state) => ({
@@ -460,9 +469,29 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     const len = wallLength(wall);
     if (len < 0.6) return null;
 
-    const defaultWidth = type === 'door' ? Math.min(0.9144, len * 0.6) : Math.min(1.524, len * 0.6);
-    const defaultHeight = type === 'door' ? Math.min(2.1336, wall.height - 0.12) : Math.min(1.2192, wall.height * 0.52);
-    const defaultSill = type === 'door' ? 0 : Math.min(0.9144, Math.max(0.4, wall.height - defaultHeight - 0.25));
+    const doorStyle: DoorStyle | undefined =
+      type === 'door' ? (options?.doorStyle ?? state.placingDoorStyle) : undefined;
+
+    const defaultWidth =
+      type === 'window'
+        ? Math.min(1.524, len * 0.6)
+        : doorStyle === 'garage'
+          ? len >= 6.0
+            ? 4.8768
+            : Math.min(2.7432, len * 0.78)
+          : doorStyle === 'sliding'
+            ? Math.min(1.8288, len * 0.7)
+            : Math.min(0.9144, len * 0.6);
+
+    const defaultHeight =
+      type === 'window'
+        ? Math.min(1.2192, wall.height * 0.52)
+        : doorStyle === 'garage'
+          ? Math.min(2.1336, wall.height - 0.14)
+          : Math.min(2.1336, wall.height - 0.12);
+
+    const defaultSill =
+      type === 'door' ? 0 : Math.min(0.9144, Math.max(0.4, wall.height - defaultHeight - 0.25));
 
     const opening: Opening = {
       id: makeId(type),
@@ -472,6 +501,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       width: Number(defaultWidth.toFixed(4)),
       height: Number(defaultHeight.toFixed(4)),
       sillHeight: Number(defaultSill.toFixed(4)),
+      doorStyle,
+      doorOpen: doorStyle === 'garage' ? false : undefined,
       swing: type === 'door' ? (options?.swing ?? state.placingDoorHinge) : undefined,
       swingSide: type === 'door' ? (options?.swingSide ?? 'in') : undefined,
       trimId: wall.trimId,
@@ -628,13 +659,24 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       selection: state.selection?.id === id ? null : state.selection,
     })),
 
-  updateParcelBounds: (widthMeters, depthMeters) =>
+  updateParcelBounds: (widthMeters, depthMeters, triggerFit = false) =>
     set((state) => {
-      const halfW = Math.max(6, widthMeters * 0.5);
-      const halfD = Math.max(6, depthMeters * 0.5);
+      let w = Math.max(6, Math.min(320, widthMeters));
+      let d = Math.max(6, Math.min(320, depthMeters));
+      let toast = state.toast;
+      if (w * d > MAX_PARCEL_AREA_SQM) {
+        const scale = Math.sqrt(MAX_PARCEL_AREA_SQM / (w * d));
+        w = Number((w * scale).toFixed(2));
+        d = Number((d * scale).toFixed(2));
+        toast = { id: Date.now(), text: 'Parcel capped at 5.00 acres maximum', tone: 'info' };
+      }
+      const halfW = w * 0.5;
+      const halfD = d * 0.5;
       return {
         past: pushPast(state.past, state.project),
         future: [],
+        parcelFitVersion: triggerFit ? state.parcelFitVersion + 1 : state.parcelFitVersion,
+        toast,
         project: touchProject({
           ...state.project,
           landscape: {
