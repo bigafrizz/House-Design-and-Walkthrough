@@ -230,6 +230,7 @@ export function buildWallGroup(
       const leafThickness = 0.044;
       const isDouble = opW >= 1.45;
       const hingeAtLeft = op.swing !== 'right';
+      const swingDir = op.swingSide === 'out' ? -1 : 1;
 
       if (isDouble) {
         const panelW = opW * 0.5 - 0.015;
@@ -238,9 +239,9 @@ export function buildWallGroup(
           pivot.position.set(
             side === -1 ? op.uStart + 0.01 : op.uEnd - 0.01,
             op.yBottom,
-            wall.thickness * 0.15,
+            swingDir * wall.thickness * 0.15,
           );
-          pivot.rotation.y = side === -1 ? -0.32 : 0.32;
+          pivot.rotation.y = (side === -1 ? -0.32 : 0.32) * swingDir;
 
           // Glass-paned patio door frame
           const leafMesh = new THREE.Mesh(
@@ -268,9 +269,9 @@ export function buildWallGroup(
         pivot.position.set(
           hingeAtLeft ? op.uStart + 0.01 : op.uEnd - 0.01,
           op.yBottom,
-          wall.thickness * 0.18,
+          swingDir * wall.thickness * 0.18,
         );
-        pivot.rotation.y = hingeAtLeft ? -0.42 : 0.42;
+        pivot.rotation.y = (hingeAtLeft ? -0.42 : 0.42) * swingDir;
 
         const leafW = opW - 0.02;
         const leaf = new THREE.Mesh(

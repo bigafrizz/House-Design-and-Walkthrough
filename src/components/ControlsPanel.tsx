@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Armchair,
   ArrowLeftRight,
@@ -21,6 +21,7 @@ import {
   GROUND_PRESETS,
   HARDSCAPE_PRESETS,
   PAINT_PRESETS,
+  type DecorRoomGroup,
   getAssetMeta,
   resolveMaterial,
 } from '../data/catalog';
@@ -208,6 +209,7 @@ export const ControlsPanel: React.FC = () => {
   const showToast = useProjectStore((s) => s.showToast);
 
   const unitLabel = getLengthUnitLabel(project.units);
+  const [decorGroup, setDecorGroup] = useState<'all' | DecorRoomGroup>('all');
 
   const selectedWall =
     selection?.kind === 'wall' ? project.walls.find((w) => w.id === selection.id) : undefined;
@@ -506,21 +508,63 @@ export const ControlsPanel: React.FC = () => {
                   </div>
 
                   {selectedOpening.type === 'door' && (
-                    <div className="grid grid-cols-2 gap-1 rounded-lg border border-studio-border bg-studio-bar/60 p-1">
-                      {(['left', 'right'] as const).map((side) => (
-                        <button
-                          key={side}
-                          type="button"
-                          onClick={() => updateOpening(selectedOpening.id, { swing: side })}
-                          className={`rounded-md py-1 text-xs font-medium capitalize ${
-                            (selectedOpening.swing ?? 'left') === side
-                              ? 'bg-blueprint-500 text-white'
-                              : 'text-studio-muted hover:text-studio-text'
-                          }`}
-                        >
-                          Swing {side}
-                        </button>
-                      ))}
+                    <div className="space-y-2 rounded-lg border border-studio-border bg-studio-card p-3">
+                      <div className="space-y-1">
+                        <span className="text-[10px] font-medium uppercase tracking-wider text-studio-muted">
+                          Swing Direction
+                        </span>
+                        <div className="grid grid-cols-2 gap-1 rounded-md border border-studio-border bg-studio-panel p-0.5">
+                          {(
+                            [
+                              { value: 'in', label: 'Swing In' },
+                              { value: 'out', label: 'Swing Out' },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() =>
+                                updateOpening(selectedOpening.id, { swingSide: opt.value })
+                              }
+                              className={`rounded py-1 text-xs font-medium transition-colors ${
+                                (selectedOpening.swingSide ?? 'in') === opt.value
+                                  ? 'bg-blueprint-500 text-white'
+                                  : 'text-studio-muted hover:text-studio-text'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <span className="text-[10px] font-medium uppercase tracking-wider text-studio-muted">
+                          Hinge Side (R to flip)
+                        </span>
+                        <div className="grid grid-cols-2 gap-1 rounded-md border border-studio-border bg-studio-panel p-0.5">
+                          {(
+                            [
+                              { value: 'left', label: 'Hinge Left' },
+                              { value: 'right', label: 'Hinge Right' },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() =>
+                                updateOpening(selectedOpening.id, { swing: opt.value })
+                              }
+                              className={`rounded py-1 text-xs font-medium transition-colors ${
+                                (selectedOpening.swing ?? 'left') === opt.value
+                                  ? 'bg-blueprint-500 text-white'
+                                  : 'text-studio-muted hover:text-studio-text'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -908,15 +952,44 @@ export const ControlsPanel: React.FC = () => {
         {/* === DECOR TAB === */}
         {sidebarTab === 'decor' && (
           <div className="space-y-3">
+            <div className="flex flex-wrap gap-1">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'living', label: 'Living' },
+                  { id: 'bedroom', label: 'Bedroom' },
+                  { id: 'bath', label: 'Bath' },
+                  { id: 'storage', label: 'Storage' },
+                ] as const
+              ).map((cat) => {
+                const active = decorGroup === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setDecorGroup(cat.id)}
+                    className={`rounded-md px-2 py-1 text-[10px] font-semibold transition-colors ${
+                      active
+                        ? 'bg-blueprint-500 text-white'
+                        : 'border border-studio-border bg-studio-card text-studio-muted hover:text-studio-text'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                );
+              })}
+            </div>
             <p className="text-[11px] leading-relaxed text-studio-muted">
-              Select a starter furniture primitive to place in the plan. Press{' '}
+              Select a starter fixture or furniture primitive to place. Press{' '}
               <kbd className="rounded border border-studio-border bg-studio-card px-1 font-mono text-[10px] text-studio-text">
                 R
               </kbd>{' '}
               while placing to rotate 45°.
             </p>
             <div className="grid grid-cols-2 gap-2">
-              {DECOR_CATALOG.map((item) => {
+              {DECOR_CATALOG.filter(
+                (item) => decorGroup === 'all' || item.roomGroup === decorGroup,
+              ).map((item) => {
                 const armed = activeTool === 'place-decor' && placingAssetId === item.id;
                 return (
                   <button
