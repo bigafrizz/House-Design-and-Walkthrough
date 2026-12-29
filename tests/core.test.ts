@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BUILTIN_MATERIALS, DECOR_CATALOG, getAssetMeta, resolveMaterial } from '../src/data/catalog';
+import {
+  BUILTIN_MATERIALS,
+  DECOR_CATALOG,
+  findSurfaceElevationAt,
+  getAssetMeta,
+  resolveMaterial,
+} from '../src/data/catalog';
 import { createBlankProject, createSampleProject } from '../src/data/samplePlan';
 import {
   clampOpeningToWall,
@@ -219,6 +225,65 @@ describe('samplePlan and projectIO', () => {
     }
   });
 
+  it('includes kitchen cabinets, appliances, and countertop accessories with surface snapping', () => {
+    const kitchenIds = [
+      'kitchen-island',
+      'kitchen-cab-stack',
+      'kitchen-cab-lower',
+      'kitchen-cab-upper',
+      'kitchen-cab-sink',
+      'kitchen-fridge',
+      'kitchen-range',
+      'kitchen-dishwasher',
+      'kitchen-microwave',
+      'kitchen-knife-block',
+      'kitchen-coffee-maker',
+    ];
+    for (const id of kitchenIds) {
+      assert.ok(
+        DECOR_CATALOG.some((item) => item.id === id),
+        `Missing kitchen catalog item ${id}`,
+      );
+      const meta = getAssetMeta(id);
+      assert.ok(meta, `getAssetMeta failed for ${id}`);
+      assert.equal(meta.roomGroup, 'kitchen', `${id} should have roomGroup 'kitchen'`);
+    }
+
+    const items = [
+      {
+        id: 'cab1',
+        assetId: 'kitchen-cab-lower',
+        position: { x: 0, y: 0, z: 0 },
+        rotationY: 0,
+        scale: 1,
+        snapTarget: 'floor' as const,
+      },
+      {
+        id: 'cab-rot',
+        assetId: 'kitchen-cab-lower',
+        position: { x: 5, y: 0, z: 0 },
+        rotationY: Math.PI / 2,
+        scale: 1,
+        snapTarget: 'floor' as const,
+      },
+      {
+        id: 'isl1',
+        assetId: 'kitchen-island',
+        position: { x: 0, y: 0, z: 4 },
+        rotationY: 0,
+        scale: 1,
+        snapTarget: 'floor' as const,
+      },
+    ];
+    assert.equal(findSurfaceElevationAt(0, 0, items), 0.91);
+    assert.equal(findSurfaceElevationAt(0, 0, items, 'cab1'), null);
+    // Rotated cabinet (depth 0.62 along X, width 1.22 along Z)
+    assert.equal(findSurfaceElevationAt(5, 0.5, items), 0.91);
+    assert.equal(findSurfaceElevationAt(5.5, 0, items), null);
+    assert.equal(findSurfaceElevationAt(0, 4, items), 0.923);
+    assert.equal(findSurfaceElevationAt(20, 20, items), null);
+  });
+
   it('generates a fully valid sample project with clockwise exterior walls', () => {
     const project = createSampleProject();
     const valid = validateAndNormalizeProject(JSON.parse(JSON.stringify(project)));
@@ -304,6 +369,37 @@ describe('samplePlan and projectIO', () => {
         true,
         `Bathroom item ${bathId} is outside room-bathroom`,
       );
+    }
+
+    // Verify furnished kitchen cabinets/appliances sit inside room-kitchen-dining at proper elevations
+    const kitchenRoom = project.rooms.find((r) => r.id === 'room-kitchen-dining');
+    assert.ok(kitchenRoom, 'Missing room-kitchen-dining');
+    const kitchenItemIds = [
+      'dec-kitchen-island',
+      'dec-kitchen-sink',
+      'dec-kitchen-dishwasher',
+      'dec-kitchen-stack',
+      'dec-kitchen-knife',
+      'dec-kitchen-coffee',
+      'dec-kitchen-fridge',
+      'dec-kitchen-lower-west',
+      'dec-kitchen-upper-west',
+      'dec-kitchen-microwave',
+      'dec-kitchen-range',
+    ];
+    for (const kid of kitchenItemIds) {
+      const item = project.decor.find((d) => d.id === kid);
+      assert.ok(item, `Missing kitchen decor ${kid}`);
+      assert.equal(
+        pointInPolygon({ x: item.position.x, z: item.position.z }, kitchenRoom.polygon),
+        true,
+        `Kitchen item ${kid} is outside room-kitchen-dining`,
+      );
+      if (item.snapTarget === 'surface') {
+        assert.ok(Math.abs(item.position.y - 0.91) < 1e-4, `${kid} should sit on 0.91m counter`);
+      } else if (item.snapTarget === 'wall') {
+        assert.ok(Math.abs(item.position.y - 1.38) < 1e-4, `${kid} should mount at 1.38m height`);
+      }
     }
   });
 

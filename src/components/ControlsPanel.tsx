@@ -22,6 +22,7 @@ import {
   HARDSCAPE_PRESETS,
   PAINT_PRESETS,
   type DecorRoomGroup,
+  findSurfaceElevationAt,
   getAssetMeta,
   resolveMaterial,
 } from '../data/catalog';
@@ -701,7 +702,7 @@ export const ControlsPanel: React.FC = () => {
                   </div>
 
                   {/* Position */}
-                  <div className="grid grid-cols-2 gap-2 rounded-lg border border-studio-border bg-studio-card p-3">
+                  <div className="grid grid-cols-3 gap-2 rounded-lg border border-studio-border bg-studio-card p-3">
                     <NumberField
                       label="Pos X"
                       unitLabel={unitLabel}
@@ -724,6 +725,22 @@ export const ControlsPanel: React.FC = () => {
                           position: {
                             ...selectedItem.position,
                             z: fromDisplayValue(v, project.units),
+                          },
+                        })
+                      }
+                    />
+                    <NumberField
+                      label="Elev Y"
+                      unitLabel={unitLabel}
+                      step={0.1}
+                      min={0}
+                      max={10}
+                      value={toDisplayValue(selectedItem.position.y, project.units)}
+                      onChange={(v) =>
+                        updatePlacedItem(kind, selectedItem.id, {
+                          position: {
+                            ...selectedItem.position,
+                            y: Math.max(0, Math.min(3.5, fromDisplayValue(v, project.units))),
                           },
                         })
                       }
@@ -814,9 +831,23 @@ export const ControlsPanel: React.FC = () => {
                           <button
                             key={st}
                             type="button"
-                            onClick={() =>
-                              updatePlacedItem(kind, selectedItem.id, { snapTarget: st })
-                            }
+                            onClick={() => {
+                              const nextY =
+                                st === 'floor'
+                                  ? 0
+                                  : st === 'wall'
+                                    ? 1.38
+                                    : (findSurfaceElevationAt(
+                                        selectedItem.position.x,
+                                        selectedItem.position.z,
+                                        project.decor,
+                                        selectedItem.id,
+                                      ) ?? 0.91);
+                              updatePlacedItem(kind, selectedItem.id, {
+                                snapTarget: st,
+                                position: { ...selectedItem.position, y: nextY },
+                              });
+                            }}
                             className={`rounded py-1 text-[10px] font-medium capitalize ${
                               selectedItem.snapTarget === st
                                 ? 'bg-blueprint-500 text-white'
@@ -957,6 +988,7 @@ export const ControlsPanel: React.FC = () => {
                 [
                   { id: 'all', label: 'All' },
                   { id: 'living', label: 'Living' },
+                  { id: 'kitchen', label: 'Kitchen' },
                   { id: 'bedroom', label: 'Bedroom' },
                   { id: 'bath', label: 'Bath' },
                   { id: 'storage', label: 'Storage' },

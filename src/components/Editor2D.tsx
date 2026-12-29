@@ -11,7 +11,7 @@ import {
   Ruler,
   Square,
 } from 'lucide-react';
-import { getAssetMeta, resolveMaterial } from '../data/catalog';
+import { findSurfaceElevationAt, getAssetMeta, resolveMaterial } from '../data/catalog';
 import { useProjectStore } from '../state/useProjectStore';
 import type {
   DoorSwingSide,
@@ -19,6 +19,7 @@ import type {
   Opening,
   PlacedItem,
   Point2D,
+  SnapTarget,
   Wall,
 } from '../types/project';
 import {
@@ -50,9 +51,19 @@ type DragState =
       kind: 'item';
       itemKind: 'decor' | 'foliage';
       itemId: string;
+      assetId: string;
+      snapTarget: SnapTarget;
+      origY: number;
       offsetX: number;
       offsetZ: number;
     };
+
+function getDecorDrawLayer(item: PlacedItem): number {
+  if (item.assetId === 'rug-area') return 0;
+  if (item.snapTarget === 'wall' || item.position.y >= 1.2) return 3;
+  if (item.snapTarget === 'surface' || item.position.y >= 0.2) return 2;
+  return 1;
+}
 
 function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
@@ -380,6 +391,138 @@ function drawFurnitureSymbol(
     ctx.setLineDash([3, 3]);
     ctx.stroke();
     ctx.setLineDash([]);
+  } else if (item.assetId === 'kitchen-cab-lower') {
+    ctx.fillStyle = '#ede9e0';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(0, d * 0.25);
+    ctx.lineTo(0, d * 0.5);
+    ctx.stroke();
+    ctx.fillRect(-w * 0.35, d * 0.38, w * 0.2, d * 0.08);
+    ctx.fillRect(w * 0.15, d * 0.38, w * 0.2, d * 0.08);
+  } else if (item.assetId === 'kitchen-cab-stack') {
+    ctx.fillStyle = '#ede9e0';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    // Dashed rear band indicating shallower upper wall cabinet
+    const upperD = d * (0.36 / 0.62);
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = '#0284c7';
+    ctx.lineWidth = 1.1;
+    ctx.strokeRect(-w * 0.5 + 1, -d * 0.5 + 1, w - 2, upperD);
+    ctx.restore();
+  } else if (item.assetId === 'kitchen-cab-upper') {
+    ctx.save();
+    ctx.fillStyle = 'rgba(232, 228, 220, 0.55)';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#0284c7';
+    ctx.lineWidth = isSelected ? 2.2 : 1.3;
+    ctx.setLineDash([5, 3]);
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.restore();
+  } else if (item.assetId === 'kitchen-cab-sink') {
+    ctx.fillStyle = '#ede9e0';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    // Double stainless bowls + drains + faucet dot
+    ctx.fillStyle = '#cbd5e1';
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 0.9;
+    ctx.fillRect(-w * 0.34, -d * 0.24, w * 0.3, d * 0.58);
+    ctx.strokeRect(-w * 0.34, -d * 0.24, w * 0.3, d * 0.58);
+    ctx.fillRect(w * 0.04, -d * 0.24, w * 0.3, d * 0.58);
+    ctx.strokeRect(w * 0.04, -d * 0.24, w * 0.3, d * 0.58);
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.arc(-w * 0.19, d * 0.05, Math.max(1.5, d * 0.05), 0, Math.PI * 2);
+    ctx.arc(w * 0.19, d * 0.05, Math.max(1.5, d * 0.05), 0, Math.PI * 2);
+    ctx.arc(0, -d * 0.36, Math.max(1.8, d * 0.06), 0, Math.PI * 2);
+    ctx.fill();
+  } else if (item.assetId === 'kitchen-fridge') {
+    ctx.fillStyle = '#cbd2da';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#1e293b';
+    ctx.lineWidth = isSelected ? 2.2 : 1.4;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(0, d * 0.22);
+    ctx.lineTo(0, d * 0.5);
+    ctx.stroke();
+    ctx.fillStyle = '#1e293b';
+    ctx.font = `700 ${Math.max(7, Math.round(Math.min(w, d) * 0.32))}px ui-monospace, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('REF', 0, -d * 0.05);
+  } else if (item.assetId === 'kitchen-range') {
+    ctx.fillStyle = '#d1d7de';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#1e293b';
+    ctx.lineWidth = isSelected ? 2.2 : 1.3;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.1;
+    for (const bx of [-w * 0.24, w * 0.24]) {
+      for (const bz of [-d * 0.2, d * 0.16]) {
+        ctx.beginPath();
+        ctx.arc(bx, bz, Math.max(2.5, Math.min(w, d) * 0.14), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  } else if (item.assetId === 'kitchen-dishwasher') {
+    ctx.fillStyle = '#d6dce3';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.fillStyle = '#334155';
+    ctx.font = `700 ${Math.max(6, Math.round(Math.min(w, d) * 0.34))}px ui-monospace, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('DW', 0, 0);
+  } else if (item.assetId === 'kitchen-microwave') {
+    ctx.fillStyle = '#374151';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#0f172a';
+    ctx.lineWidth = isSelected ? 2 : 1.1;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.2, -d * 0.42);
+    ctx.lineTo(w * 0.2, d * 0.42);
+    ctx.stroke();
+  } else if (item.assetId === 'kitchen-knife-block') {
+    ctx.fillStyle = '#d6b992';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#5c4028';
+    ctx.lineWidth = isSelected ? 2 : 1;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.fillStyle = '#8d5b34';
+    ctx.fillRect(-w * 0.12, -d * 0.36, w * 0.5, d * 0.72);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-w * 0.04, -d * 0.24, w * 0.1, d * 0.48);
+  } else if (item.assetId === 'kitchen-coffee-maker') {
+    ctx.fillStyle = '#374151';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#0f172a';
+    ctx.lineWidth = isSelected ? 2 : 1;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.beginPath();
+    ctx.arc(0, d * 0.16, Math.max(2, Math.min(w, d) * 0.26), 0, Math.PI * 2);
+    ctx.fillStyle = '#111827';
+    ctx.fill();
   } else if (item.assetId === 'storage-console') {
     ctx.fillStyle = hexToRgba(color, 0.82);
     ctx.strokeStyle = isSelected ? '#0ea5e9' : '#3f2e21';
@@ -701,8 +844,11 @@ export const Editor2D: React.FC = () => {
       ctx.fillText(formatArea(area, project.units), cs.sx, cs.sy + 7);
     }
 
-    // 5. Decor & Foliage CAD symbols
-    for (const item of project.decor) {
+    // 5. Decor & Foliage CAD symbols (layered: rugs < floor < surface < wall-hung)
+    const sortedDecor = [...project.decor].sort(
+      (a, b) => getDecorDrawLayer(a) - getDecorDrawLayer(b),
+    );
+    for (const item of sortedDecor) {
       const s = worldToScreen(item.position.x, item.position.z);
       ctx.save();
       ctx.translate(s.sx, s.sy);
@@ -1162,15 +1308,25 @@ export const Editor2D: React.FC = () => {
         kind: 'item',
         itemKind: 'foliage',
         itemId: hitFoliage.id,
+        assetId: hitFoliage.assetId,
+        snapTarget: hitFoliage.snapTarget,
+        origY: hitFoliage.position.y,
         offsetX: hitFoliage.position.x - world.x,
         offsetZ: hitFoliage.position.z - world.z,
       };
       return;
     }
-    // Check non-rug decor before rugs so clicking a sofa on a rug selects the sofa
-    const nonRugDecor = project.decor.filter((d) => d.assetId !== 'rug-area');
-    const rugDecor = project.decor.filter((d) => d.assetId === 'rug-area');
-    const hitDecor = testItemList(nonRugDecor, 'decor') ?? testItemList(rugDecor, 'decor');
+    // Hit-test decor by layer descending (wall-hung > surface > floor > rugs)
+    const decorLayers = [3, 2, 1, 0];
+    let hitDecor: PlacedItem | null = null;
+    for (const layer of decorLayers) {
+      const group = project.decor.filter((d) => getDecorDrawLayer(d) === layer);
+      const hit = testItemList(group, 'decor');
+      if (hit) {
+        hitDecor = hit;
+        break;
+      }
+    }
     if (hitDecor) {
       setSelection({ kind: 'decor', id: hitDecor.id });
       pushHistorySnapshot();
@@ -1178,6 +1334,9 @@ export const Editor2D: React.FC = () => {
         kind: 'item',
         itemKind: 'decor',
         itemId: hitDecor.id,
+        assetId: hitDecor.assetId,
+        snapTarget: hitDecor.snapTarget,
+        origY: hitDecor.position.y,
         offsetX: hitDecor.position.x - world.x,
         offsetZ: hitDecor.position.z - world.z,
       };
@@ -1266,10 +1425,22 @@ export const Editor2D: React.FC = () => {
         project.settings.gridSize * 0.5,
         project.settings.snapToGrid,
       );
+      const nextY =
+        drag.snapTarget === 'surface'
+          ? (findSurfaceElevationAt(snapped.x, snapped.z, project.decor, drag.itemId) ??
+            getAssetMeta(drag.assetId)?.defaultElevationY ??
+            0.91)
+          : drag.origY;
       updatePlacedItem(
         drag.itemKind,
         drag.itemId,
-        { position: { x: Number(snapped.x.toFixed(3)), y: 0, z: Number(snapped.z.toFixed(3)) } },
+        {
+          position: {
+            x: Number(snapped.x.toFixed(3)),
+            y: Number(nextY.toFixed(4)),
+            z: Number(snapped.z.toFixed(3)),
+          },
+        },
         false,
       );
     }

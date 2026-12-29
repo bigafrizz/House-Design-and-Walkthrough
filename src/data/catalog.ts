@@ -1,6 +1,7 @@
 import type {
   MaterialDefinition,
   PaintFinish,
+  PlacedItem,
   ProjectData,
   SnapTarget,
 } from '../types/project';
@@ -71,7 +72,7 @@ export const DEFAULT_CEILING_MATERIAL: MaterialDefinition = {
   textureKind: 'plaster',
 };
 
-export type DecorRoomGroup = 'living' | 'bedroom' | 'bath' | 'storage';
+export type DecorRoomGroup = 'living' | 'kitchen' | 'bedroom' | 'bath' | 'storage';
 
 export interface AssetCatalogItem {
   id: string;
@@ -82,6 +83,9 @@ export interface AssetCatalogItem {
   depth: number;
   height: number;
   defaultSnapTarget: SnapTarget;
+  defaultElevationY?: number;
+  /** Top resting plane relative to item base y when other items snap onto this surface */
+  surfaceTopY?: number;
   defaultColor: string;
   description: string;
 }
@@ -108,6 +112,7 @@ export const DECOR_CATALOG: AssetCatalogItem[] = [
     depth: 0.96,
     height: 0.76,
     defaultSnapTarget: 'floor',
+    surfaceTopY: 0.76,
     defaultColor: '#8d6748',
     description: '6-seat oak dining table + chairs',
   },
@@ -120,6 +125,7 @@ export const DECOR_CATALOG: AssetCatalogItem[] = [
     depth: 0.66,
     height: 0.42,
     defaultSnapTarget: 'floor',
+    surfaceTopY: 0.415,
     defaultColor: '#9b7653',
     description: 'Slatted timber coffee table',
   },
@@ -139,13 +145,149 @@ export const DECOR_CATALOG: AssetCatalogItem[] = [
     id: 'kitchen-island',
     name: 'Kitchen Island',
     category: 'decor',
-    roomGroup: 'living',
+    roomGroup: 'kitchen',
     width: 2.45,
     depth: 1.04,
     height: 0.92,
     defaultSnapTarget: 'floor',
+    surfaceTopY: 0.923,
     defaultColor: '#485665',
     description: 'Stone-top island with 3 stools',
+  },
+  {
+    id: 'kitchen-cab-stack',
+    name: 'Upper + Lower Cabinets',
+    category: 'decor',
+    roomGroup: 'kitchen',
+    width: 1.22,
+    depth: 0.62,
+    height: 2.28,
+    defaultSnapTarget: 'floor',
+    defaultElevationY: 0,
+    surfaceTopY: 0.91,
+    defaultColor: '#e8e4dc',
+    description: 'Stacked base counter, backsplash & upper cabinet',
+  },
+  {
+    id: 'kitchen-cab-lower',
+    name: 'Lower Cabinet',
+    category: 'decor',
+    roomGroup: 'kitchen',
+    width: 1.22,
+    depth: 0.62,
+    height: 0.91,
+    defaultSnapTarget: 'floor',
+    defaultElevationY: 0,
+    surfaceTopY: 0.91,
+    defaultColor: '#e8e4dc',
+    description: 'Base drawer & double-door cabinet with counter',
+  },
+  {
+    id: 'kitchen-cab-upper',
+    name: 'Upper Wall Cabinet',
+    category: 'decor',
+    roomGroup: 'kitchen',
+    width: 1.22,
+    depth: 0.36,
+    height: 0.84,
+    defaultSnapTarget: 'wall',
+    defaultElevationY: 1.38,
+    defaultColor: '#e8e4dc',
+    description: 'Wall-hung double-door cabinet',
+  },
+  {
+    id: 'kitchen-cab-sink',
+    name: 'Sink Base Cabinet',
+    category: 'decor',
+    roomGroup: 'kitchen',
+    width: 1.22,
+    depth: 0.62,
+    height: 0.91,
+    defaultSnapTarget: 'floor',
+    defaultElevationY: 0,
+    surfaceTopY: 0.91,
+    defaultColor: '#e8e4dc',
+    description: 'Base cabinet with double sink & faucet',
+  },
+  {
+    id: 'kitchen-fridge',
+    name: 'Refrigerator',
+    category: 'decor',
+    roomGroup: 'kitchen',
+    width: 0.92,
+    depth: 0.78,
+    height: 1.8,
+    defaultSnapTarget: 'floor',
+    defaultElevationY: 0,
+    defaultColor: '#b9c0c8',
+    description: 'French-door stainless refrigerator',
+  },
+  {
+    id: 'kitchen-range',
+    name: 'Stove / Oven Range',
+    category: 'decor',
+    roomGroup: 'kitchen',
+    width: 0.78,
+    depth: 0.7,
+    height: 0.96,
+    defaultSnapTarget: 'floor',
+    defaultElevationY: 0,
+    surfaceTopY: 0.91,
+    defaultColor: '#c4cbd2',
+    description: '4-burner range with oven window',
+  },
+  {
+    id: 'kitchen-dishwasher',
+    name: 'Dishwasher',
+    category: 'decor',
+    roomGroup: 'kitchen',
+    width: 0.62,
+    depth: 0.62,
+    height: 0.91,
+    defaultSnapTarget: 'floor',
+    defaultElevationY: 0,
+    surfaceTopY: 0.91,
+    defaultColor: '#bcc3cb',
+    description: 'Under-counter stainless dishwasher',
+  },
+  {
+    id: 'kitchen-microwave',
+    name: 'Microwave',
+    category: 'decor',
+    roomGroup: 'kitchen',
+    width: 0.54,
+    depth: 0.38,
+    height: 0.32,
+    defaultSnapTarget: 'surface',
+    defaultElevationY: 0.91,
+    defaultColor: '#2d343d',
+    description: 'Countertop microwave oven',
+  },
+  {
+    id: 'kitchen-knife-block',
+    name: 'Knife Block',
+    category: 'decor',
+    roomGroup: 'kitchen',
+    width: 0.3,
+    depth: 0.24,
+    height: 0.28,
+    defaultSnapTarget: 'surface',
+    defaultElevationY: 0.91,
+    defaultColor: '#9b7148',
+    description: 'Hardwood knife block & board',
+  },
+  {
+    id: 'kitchen-coffee-maker',
+    name: 'Coffee Maker',
+    category: 'decor',
+    roomGroup: 'kitchen',
+    width: 0.32,
+    depth: 0.3,
+    height: 0.36,
+    defaultSnapTarget: 'surface',
+    defaultElevationY: 0.91,
+    defaultColor: '#374151',
+    description: 'Countertop drip coffee brewer',
   },
   {
     id: 'accent-chair',
@@ -168,6 +310,7 @@ export const DECOR_CATALOG: AssetCatalogItem[] = [
     depth: 0.68,
     height: 0.75,
     defaultSnapTarget: 'floor',
+    surfaceTopY: 0.75,
     defaultColor: '#7a593f',
     description: 'Writing desk with chair',
   },
@@ -204,6 +347,7 @@ export const DECOR_CATALOG: AssetCatalogItem[] = [
     depth: 0.54,
     height: 0.86,
     defaultSnapTarget: 'floor',
+    surfaceTopY: 0.86,
     defaultColor: '#5c6b73',
     description: 'Single-sink vanity with mirror',
   },
@@ -216,6 +360,7 @@ export const DECOR_CATALOG: AssetCatalogItem[] = [
     depth: 0.56,
     height: 0.86,
     defaultSnapTarget: 'floor',
+    surfaceTopY: 0.86,
     defaultColor: '#8d6e53',
     description: 'Dual-basin vanity with mirror',
   },
@@ -276,6 +421,7 @@ export const DECOR_CATALOG: AssetCatalogItem[] = [
     depth: 0.44,
     height: 0.8,
     defaultSnapTarget: 'floor',
+    surfaceTopY: 0.8,
     defaultColor: '#8d6748',
     description: 'Low 3-door storage sideboard',
   },
@@ -353,4 +499,37 @@ export function resolveMaterial(project: ProjectData, id: string): MaterialDefin
     BUILTIN_MATERIALS[id] ??
     (id === DEFAULT_CEILING_MATERIAL.id ? DEFAULT_CEILING_MATERIAL : PAINT_PRESETS[0])
   );
+}
+
+/**
+ * Returns the highest resting countertop/table top Y elevation under world (x, z),
+ * or null if no surface-supporting item lies underneath.
+ */
+export function findSurfaceElevationAt(
+  x: number,
+  z: number,
+  items: PlacedItem[],
+  excludeId?: string,
+): number | null {
+  let maxTopY: number | null = null;
+  for (const item of items) {
+    if (item.id === excludeId) continue;
+    const meta = getAssetMeta(item.assetId);
+    if (meta?.surfaceTopY === undefined) continue;
+    const dx = x - item.position.x;
+    const dz = z - item.position.z;
+    const cos = Math.cos(item.rotationY);
+    const sin = Math.sin(item.rotationY);
+    const lx = dx * cos - dz * sin;
+    const lz = dx * sin + dz * cos;
+    const halfW = meta.width * item.scale * 0.5;
+    const halfD = meta.depth * item.scale * 0.5;
+    if (Math.abs(lx) <= halfW && Math.abs(lz) <= halfD) {
+      const topY = item.position.y + meta.surfaceTopY * item.scale;
+      if (maxTopY === null || topY > maxTopY) {
+        maxTopY = Number(topY.toFixed(4));
+      }
+    }
+  }
+  return maxTopY;
 }
