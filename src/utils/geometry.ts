@@ -1,4 +1,12 @@
-import type { DoorSwingSide, FloorLevel, Opening, Point2D, Staircase, Wall } from '../types/project';
+import type {
+  DoorSwingSide,
+  FloorLevel,
+  Opening,
+  Point2D,
+  Room,
+  Staircase,
+  Wall,
+} from '../types/project';
 
 /** Vertical elevation of finished basement floor relative to main floor y = 0 (-9' 0") */
 export const BASEMENT_FLOOR_Y = -2.7432;
@@ -672,5 +680,82 @@ export function resolveWalkthroughFloorY(
   return {
     floorY: currentFloorY < BASEMENT_FLOOR_Y * 0.5 ? BASEMENT_FLOOR_Y : 0,
     onStairId: null,
+  };
+}
+
+export interface RoofFootprintBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  width: number;
+  depth: number;
+  centerX: number;
+  centerZ: number;
+  wallTopY: number;
+  valid: boolean;
+}
+
+/**
+ * Computes the exterior axis-aligned footprint bounds and wall-top elevation
+ * for the main-floor house structure (ignoring basement walls and outbuildings).
+ */
+export function computeMainRoofBounds(walls: Wall[], rooms: Room[]): RoofFootprintBounds {
+  const mainWalls = walls.filter((w) => normalizeLevel(w.level) === 'main');
+  const mainRooms = rooms.filter((r) => normalizeLevel(r.level) === 'main' && r.polygon.length >= 3);
+
+  if (mainWalls.length === 0 && mainRooms.length === 0) {
+    return {
+      minX: 0,
+      maxX: 0,
+      minZ: 0,
+      maxZ: 0,
+      width: 0,
+      depth: 0,
+      centerX: 0,
+      centerZ: 0,
+      wallTopY: 2.7432,
+      valid: false,
+    };
+  }
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+
+  for (const w of mainWalls) {
+    const pad = Math.max(0, w.thickness * 0.5);
+    minX = Math.min(minX, w.start.x - pad, w.end.x - pad);
+    maxX = Math.max(maxX, w.start.x + pad, w.end.x + pad);
+    minZ = Math.min(minZ, w.start.z - pad, w.end.z - pad);
+    maxZ = Math.max(maxZ, w.start.z + pad, w.end.z + pad);
+  }
+
+  for (const r of mainRooms) {
+    for (const pt of r.polygon) {
+      minX = Math.min(minX, pt.x);
+      maxX = Math.max(maxX, pt.x);
+      minZ = Math.min(minZ, pt.z);
+      maxZ = Math.max(maxZ, pt.z);
+    }
+  }
+
+  const wallTopY =
+    mainWalls.length > 0 ? Math.max(...mainWalls.map((w) => w.height)) : 2.7432;
+  const width = maxX - minX;
+  const depth = maxZ - minZ;
+
+  return {
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+    width,
+    depth,
+    centerX: (minX + maxX) * 0.5,
+    centerZ: (minZ + maxZ) * 0.5,
+    wallTopY,
+    valid: width >= 0.5 && depth >= 0.5,
   };
 }

@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   Hexagon,
+  Home,
   Paintbrush,
   RotateCw,
   SlidersHorizontal,
@@ -22,6 +23,7 @@ import {
   GROUND_PRESETS,
   HARDSCAPE_PRESETS,
   PAINT_PRESETS,
+  ROOF_PRESETS,
   type DecorRoomGroup,
   type LandscapeGroup,
   findSurfaceElevationAt,
@@ -34,16 +36,20 @@ import type {
   MaterialDefinition,
   MaterialTarget,
   PaintFinish,
+  RoofRidgeAxis,
+  RoofStyle,
   SnapTarget,
   StairRailingMode,
   WallSide,
 } from '../types/project';
 import { normalizeLevel, polygonArea, wallLength } from '../utils/geometry';
+import { DEFAULT_ROOF_CONFIG } from '../utils/projectIO';
 import {
   LOT_SIZE_PRESETS,
   formatArea,
   formatLength,
   formatLotArea,
+  formatShortLength,
   formatSunTime,
   fromDisplayValue,
   getLengthUnitLabel,
@@ -217,8 +223,10 @@ export const ControlsPanel: React.FC = () => {
   const deletePlacedItem = useProjectStore((s) => s.deletePlacedItem);
   const applyPresetMaterial = useProjectStore((s) => s.applyPresetMaterial);
   const applyCustomColorOrFinish = useProjectStore((s) => s.applyCustomColorOrFinish);
+  const updateRoof = useProjectStore((s) => s.updateRoof);
   const showToast = useProjectStore((s) => s.showToast);
 
+  const roof = project.roof ?? DEFAULT_ROOF_CONFIG;
   const unitLabel = getLengthUnitLabel(project.units);
   const [decorGroup, setDecorGroup] = useState<'all' | DecorRoomGroup>('all');
   const [landscapeGroup, setLandscapeGroup] = useState<'all' | LandscapeGroup>('all');
@@ -1341,6 +1349,204 @@ export const ControlsPanel: React.FC = () => {
                   </button>
                 </div>
 
+                {/* Roof Controls */}
+                <div className="space-y-3 rounded-lg border border-studio-border bg-studio-card p-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-studio-muted">
+                      <Home className="h-3.5 w-3.5 text-blueprint-400" />
+                      Roof
+                    </h2>
+                    <span className="rounded bg-blueprint-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-blueprint-400">
+                      {roof.style === 'none'
+                        ? 'None'
+                        : roof.style === 'flat'
+                          ? 'Flat'
+                          : `${roof.style[0].toUpperCase()}${roof.style.slice(1)} · ${roof.pitch}:12`}
+                    </span>
+                  </div>
+
+                  {/* Style buttons */}
+                  <div className="grid grid-cols-5 gap-1 rounded-md border border-studio-border bg-studio-panel p-0.5">
+                    {(
+                      [
+                        { id: 'hip', label: 'Hip' },
+                        { id: 'gable', label: 'Gable' },
+                        { id: 'shed', label: 'Shed' },
+                        { id: 'flat', label: 'Flat' },
+                        { id: 'none', label: 'None' },
+                      ] as { id: RoofStyle; label: string }[]
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateRoof({ style: opt.id })}
+                        className={`rounded py-1 text-[10px] font-semibold transition-colors ${
+                          roof.style === opt.id
+                            ? 'bg-blueprint-500 text-white'
+                            : 'text-studio-muted hover:text-studio-text'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {roof.style !== 'none' && (
+                    <>
+                      {/* Pitch slider (except flat) */}
+                      {roof.style !== 'flat' && (
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px] text-studio-muted">
+                            <span>Roof Pitch</span>
+                            <span className="font-mono text-studio-text">{roof.pitch}:12</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={2}
+                            max={10}
+                            step={0.5}
+                            value={roof.pitch}
+                            onChange={(e) => updateRoof({ pitch: parseFloat(e.target.value) }, false)}
+                            onPointerUp={() => updateRoof({ pitch: roof.pitch }, true)}
+                            className="w-full accent-[#0ea5e9]"
+                          />
+                        </div>
+                      )}
+
+                      {/* Ridge orientation (gable / shed) */}
+                      {(roof.style === 'gable' || roof.style === 'shed') && (
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-medium uppercase tracking-wider text-studio-muted">
+                            {roof.style === 'shed' ? 'High-Side Axis' : 'Ridge Direction'}
+                          </span>
+                          <div className="grid grid-cols-3 gap-1 rounded-md border border-studio-border bg-studio-panel p-0.5">
+                            {(
+                              [
+                                { id: 'auto', label: 'Auto' },
+                                { id: 'east-west', label: 'E–W' },
+                                { id: 'north-south', label: 'N–S' },
+                              ] as { id: RoofRidgeAxis; label: string }[]
+                            ).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => updateRoof({ ridgeAxis: opt.id })}
+                                className={`rounded py-1 text-[10px] font-semibold transition-colors ${
+                                  roof.ridgeAxis === opt.id
+                                    ? 'bg-blueprint-500 text-white'
+                                    : 'text-studio-muted hover:text-studio-text'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Eave overhang slider */}
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] text-studio-muted">
+                          <span>Overhang</span>
+                          <span className="font-mono text-studio-text">
+                            {formatShortLength(roof.overhang, project.units)}
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={0.9144}
+                          step={0.0762}
+                          value={roof.overhang}
+                          onChange={(e) =>
+                            updateRoof({ overhang: parseFloat(e.target.value) }, false)
+                          }
+                          onPointerUp={() => updateRoof({ overhang: roof.overhang }, true)}
+                          className="w-full accent-[#0ea5e9]"
+                        />
+                      </div>
+
+                      {/* Roof Material swatches */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] text-studio-muted">
+                          <span className="font-medium uppercase tracking-wider">Material</span>
+                          <span className="truncate text-studio-text">
+                            {ROOF_PRESETS.find((m) => m.id === roof.materialId)?.name ?? 'Custom'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-7 gap-1.5">
+                          {ROOF_PRESETS.map((preset) => {
+                            const active = roof.materialId === preset.id;
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                title={preset.name}
+                                onClick={() => updateRoof({ materialId: preset.id })}
+                                className={`relative h-7 w-full rounded-md border transition-transform hover:scale-105 ${
+                                  active
+                                    ? 'border-blueprint-400 ring-1 ring-blueprint-400'
+                                    : 'border-white/15'
+                                }`}
+                                style={{ backgroundColor: preset.color }}
+                              >
+                                {active && (
+                                  <Check className="mx-auto h-3 w-3 text-white drop-shadow-[0_0_2px_rgba(0,0,0,0.8)]" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Eave / Fascia Trim swatches */}
+                      <div className="space-y-1.5">
+                        <span className="text-[10px] font-medium uppercase tracking-wider text-studio-muted">
+                          Fascia / Soffit Trim
+                        </span>
+                        <div className="grid grid-cols-6 gap-1.5">
+                          {[
+                            'paint-crisp-white',
+                            'paint-alabaster',
+                            'paint-warm-greige',
+                            'paint-driftwood',
+                            'paint-charcoal',
+                            'paint-espresso',
+                          ].map((matId) => {
+                            const mat = PAINT_PRESETS.find((m) => m.id === matId);
+                            if (!mat) return null;
+                            const active = roof.fasciaColorId === matId;
+                            return (
+                              <button
+                                key={matId}
+                                type="button"
+                                title={mat.name}
+                                onClick={() => updateRoof({ fasciaColorId: matId })}
+                                className={`relative h-6 w-full rounded-md border transition-transform hover:scale-105 ${
+                                  active
+                                    ? 'border-blueprint-400 ring-1 ring-blueprint-400'
+                                    : 'border-white/15'
+                                }`}
+                                style={{ backgroundColor: mat.color }}
+                              >
+                                {active && (
+                                  <Check
+                                    className={`mx-auto h-3 w-3 ${
+                                      matId === 'paint-charcoal' || matId === 'paint-espresso'
+                                        ? 'text-white'
+                                        : 'text-slate-900'
+                                    }`}
+                                  />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+
                 {/* Display & Drafting toggles */}
                 <div className="space-y-2 rounded-lg border border-studio-border bg-studio-card p-3">
                   <h2 className="text-xs font-semibold uppercase tracking-wider text-studio-muted">
@@ -1390,6 +1596,15 @@ export const ControlsPanel: React.FC = () => {
                       type="checkbox"
                       checked={project.settings.showCeilings}
                       onChange={(e) => updateSettings({ showCeilings: e.target.checked })}
+                      className="h-4 w-4 accent-[#0ea5e9]"
+                    />
+                  </label>
+                  <label className="flex cursor-pointer items-center justify-between py-1 text-xs text-studio-text">
+                    <span>Show Roof in Orbit</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(project.settings.showRoof)}
+                      onChange={(e) => updateSettings({ showRoof: e.target.checked })}
                       className="h-4 w-4 accent-[#0ea5e9]"
                     />
                   </label>

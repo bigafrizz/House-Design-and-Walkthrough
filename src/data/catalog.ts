@@ -63,8 +63,20 @@ export const GROUND_PRESETS: MaterialDefinition[] = [
   { id: 'ground-dry-gravel', name: 'Decomposed Granite', category: 'ground', color: '#c4b89f', accentColor: '#a89c84', finish: 'matte', textureKind: 'stone', textureScale: 1.8 },
 ];
 
+export const ROOF_PRESETS: MaterialDefinition[] = [
+  { id: 'roof-charcoal-shingle', name: 'Charcoal Shingle', category: 'roof', color: '#3b424c', accentColor: '#272c33', finish: 'matte', textureKind: 'shingle', textureScale: 1.6 },
+  { id: 'roof-weathered-wood', name: 'Weathered Wood', category: 'roof', color: '#665c53', accentColor: '#49413a', finish: 'matte', textureKind: 'shingle', textureScale: 1.6 },
+  { id: 'roof-slate-blue', name: 'Slate Blue Shingle', category: 'roof', color: '#4a5b6c', accentColor: '#354350', finish: 'matte', textureKind: 'shingle', textureScale: 1.6 },
+  { id: 'roof-terracotta-tile', name: 'Terracotta Tile', category: 'roof', color: '#a3533d', accentColor: '#7a3928', finish: 'eggshell', textureKind: 'shingle', textureScale: 1.4 },
+  { id: 'roof-standing-seam-dark', name: 'Matte Black Metal', category: 'roof', color: '#2c3238', accentColor: '#1d2227', finish: 'satin', textureKind: 'metal-roof', textureScale: 1.2 },
+  { id: 'roof-standing-seam-galv', name: 'Galvalume Steel', category: 'roof', color: '#9aa4ae', accentColor: '#78828c', finish: 'satin', textureKind: 'metal-roof', textureScale: 1.2 },
+  { id: 'roof-standing-seam-green', name: 'Forest Metal', category: 'roof', color: '#355245', accentColor: '#243a30', finish: 'satin', textureKind: 'metal-roof', textureScale: 1.2 },
+];
+
 export const BUILTIN_MATERIALS: Record<string, MaterialDefinition> = Object.fromEntries(
-  [...PAINT_PRESETS, ...FLOOR_PRESETS, ...HARDSCAPE_PRESETS, ...GROUND_PRESETS].map((m) => [m.id, m]),
+  [...PAINT_PRESETS, ...FLOOR_PRESETS, ...HARDSCAPE_PRESETS, ...GROUND_PRESETS, ...ROOF_PRESETS].map(
+    (m) => [m.id, m],
+  ),
 );
 
 export const DEFAULT_CEILING_MATERIAL: MaterialDefinition = {

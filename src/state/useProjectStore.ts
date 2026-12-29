@@ -17,6 +17,7 @@ import type {
   Point2D,
   ProjectData,
   ProjectSettings,
+  RoofConfig,
   Room,
   Selection,
   SidebarTab,
@@ -32,7 +33,7 @@ import {
   normalizeLevel,
   wallLength,
 } from '../utils/geometry';
-import { loadFromLocalStorage, saveToLocalStorage } from '../utils/projectIO';
+import { DEFAULT_ROOF_CONFIG, loadFromLocalStorage, saveToLocalStorage } from '../utils/projectIO';
 import { MAX_PARCEL_AREA_SQM } from '../utils/units';
 
 const MAX_HISTORY = 50;
@@ -108,6 +109,7 @@ interface ProjectStore {
   setProjectName: (name: string) => void;
   setUnits: (units: UnitSystem) => void;
   updateSettings: (partial: Partial<ProjectSettings>) => void;
+  updateRoof: (patch: Partial<RoofConfig>, recordHistory?: boolean) => void;
 
   // Walls
   addWall: (start: Point2D, end: Point2D) => Wall;
@@ -401,6 +403,25 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
         settings: { ...state.project.settings, ...partial },
       }),
     })),
+
+  updateRoof: (patch, recordHistory = true) =>
+    set((state) => {
+      const current = state.project.roof ?? DEFAULT_ROOF_CONFIG;
+      const merged: RoofConfig = { ...current, ...patch };
+      const clamped: RoofConfig = {
+        ...merged,
+        pitch: Math.max(1, Math.min(12, merged.pitch)),
+        overhang: Math.max(0, Math.min(1.2, merged.overhang)),
+      };
+      return {
+        past: recordHistory ? pushPast(state.past, state.project) : state.past,
+        future: recordHistory ? [] : state.future,
+        project: touchProject({
+          ...state.project,
+          roof: clamped,
+        }),
+      };
+    }),
 
   addWall: (start, end) => {
     const level = get().activeLevel;

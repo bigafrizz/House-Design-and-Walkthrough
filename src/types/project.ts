@@ -23,12 +23,14 @@ export type TextureKind =
   | 'grass'
   | 'decking'
   | 'water'
-  | 'mulch';
+  | 'mulch'
+  | 'shingle'
+  | 'metal-roof';
 
 export interface MaterialDefinition {
   id: string;
   name: string;
-  category: 'paint' | 'trim' | 'floor' | 'hardscape' | 'ground';
+  category: 'paint' | 'trim' | 'floor' | 'hardscape' | 'ground' | 'roof';
   color: string;
   finish: PaintFinish;
   textureKind: TextureKind;
@@ -39,6 +41,22 @@ export interface MaterialDefinition {
 export type FloorLevel = 'main' | 'basement';
 export type LevelView3D = 'all' | 'main' | 'basement';
 export type StairRailingMode = 'both' | 'left' | 'right' | 'none';
+export type RoofStyle = 'hip' | 'gable' | 'shed' | 'flat' | 'none';
+export type RoofRidgeAxis = 'auto' | 'east-west' | 'north-south';
+
+export interface RoofConfig {
+  style: RoofStyle;
+  /** Rise over 12 run (2..12, e.g. 4 = 4:12 pitch) */
+  pitch: number;
+  /** Eave overhang beyond exterior wall faces, in meters (default 0.4572 = 18") */
+  overhang: number;
+  /** Ridge orientation for gable/shed roofs */
+  ridgeAxis: RoofRidgeAxis;
+  /** Roof surface material ID from ROOF_PRESETS or customMaterials */
+  materialId: string;
+  /** Fascia/soffit trim material ID */
+  fasciaColorId: string;
+}
 
 export interface Wall {
   id: string;
@@ -149,6 +167,7 @@ export interface ProjectSettings {
   /** 24-hour clock value between 5.0 and 20.0 */
   sunTime: number;
   showCeilings: boolean;
+  showRoof?: boolean;
   showDimensions: boolean;
 }
 
@@ -165,6 +184,7 @@ export interface ProjectData {
   openings: Opening[];
   rooms: Room[];
   stairs?: Staircase[];
+  roof?: RoofConfig;
   landscape: Landscape;
   decor: PlacedItem[];
 }

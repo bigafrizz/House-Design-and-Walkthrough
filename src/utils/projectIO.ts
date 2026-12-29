@@ -5,12 +5,24 @@ import type {
   PlacedItem,
   Point2D,
   ProjectData,
+  RoofConfig,
+  RoofRidgeAxis,
+  RoofStyle,
   Room,
   Staircase,
   Wall,
 } from '../types/project';
 
 export const STORAGE_KEY = 'atelierplan_project_v1';
+
+export const DEFAULT_ROOF_CONFIG: RoofConfig = {
+  style: 'hip',
+  pitch: 4,
+  overhang: 0.4572,
+  ridgeAxis: 'auto',
+  materialId: 'roof-charcoal-shingle',
+  fasciaColorId: 'paint-crisp-white',
+};
 
 function isRecord(val: unknown): val is Record<string, unknown> {
   return typeof val === 'object' && val !== null && !Array.isArray(val);
@@ -115,6 +127,35 @@ function isValidStaircase(val: unknown): val is Staircase {
   );
 }
 
+function normalizeRoofConfig(val: unknown): RoofConfig {
+  if (!isRecord(val)) return { ...DEFAULT_ROOF_CONFIG };
+  const validStyles: RoofStyle[] = ['hip', 'gable', 'shed', 'flat', 'none'];
+  const validAxes: RoofRidgeAxis[] = ['auto', 'east-west', 'north-south'];
+  const style =
+    typeof val.style === 'string' && validStyles.includes(val.style as RoofStyle)
+      ? (val.style as RoofStyle)
+      : DEFAULT_ROOF_CONFIG.style;
+  const ridgeAxis =
+    typeof val.ridgeAxis === 'string' && validAxes.includes(val.ridgeAxis as RoofRidgeAxis)
+      ? (val.ridgeAxis as RoofRidgeAxis)
+      : DEFAULT_ROOF_CONFIG.ridgeAxis;
+  const pitch = isFiniteNumber(val.pitch)
+    ? Math.max(1, Math.min(12, val.pitch))
+    : DEFAULT_ROOF_CONFIG.pitch;
+  const overhang = isFiniteNumber(val.overhang)
+    ? Math.max(0, Math.min(1.2, val.overhang))
+    : DEFAULT_ROOF_CONFIG.overhang;
+  const materialId =
+    typeof val.materialId === 'string' && val.materialId.trim()
+      ? val.materialId
+      : DEFAULT_ROOF_CONFIG.materialId;
+  const fasciaColorId =
+    typeof val.fasciaColorId === 'string' && val.fasciaColorId.trim()
+      ? val.fasciaColorId
+      : DEFAULT_ROOF_CONFIG.fasciaColorId;
+  return { style, pitch, overhang, ridgeAxis, materialId, fasciaColorId };
+}
+
 export function validateAndNormalizeProject(
   raw: unknown,
 ): { ok: true; data: ProjectData } | { ok: false; error: string } {
@@ -135,6 +176,9 @@ export function validateAndNormalizeProject(
   }
   if (raw.stairs !== undefined && (!Array.isArray(raw.stairs) || !raw.stairs.every(isValidStaircase))) {
     return { ok: false, error: 'Invalid or corrupted stairs array.' };
+  }
+  if (raw.roof !== undefined && !isRecord(raw.roof)) {
+    return { ok: false, error: 'Invalid roof configuration.' };
   }
   if (!Array.isArray(raw.decor) || !raw.decor.every(isValidPlacedItem)) {
     return { ok: false, error: 'Invalid or corrupted decor array.' };
@@ -203,6 +247,7 @@ export function validateAndNormalizeProject(
           : 10.5,
       showCeilings:
         typeof settingsRaw.showCeilings === 'boolean' ? settingsRaw.showCeilings : false,
+      showRoof: typeof settingsRaw.showRoof === 'boolean' ? settingsRaw.showRoof : false,
       showDimensions:
         typeof settingsRaw.showDimensions === 'boolean' ? settingsRaw.showDimensions : true,
     },
@@ -211,6 +256,7 @@ export function validateAndNormalizeProject(
     openings: filteredOpenings,
     rooms: raw.rooms,
     stairs: Array.isArray(raw.stairs) ? raw.stairs : [],
+    roof: normalizeRoofConfig(raw.roof),
     landscape: {
       parcelBounds: {
         minX: landscape.parcelBounds.minX,

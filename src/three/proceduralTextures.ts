@@ -238,6 +238,66 @@ function buildTexturesFor(
       bCtx.fillRect(x, y, rw * 0.6, rh * 0.6);
     }
     cCtx.globalAlpha = 1;
+  } else if (kind === 'shingle') {
+    const courses = 8;
+    const ch = size / courses;
+    const tabs = 4;
+    const tw = size / tabs;
+    for (let r = 0; r < courses; r++) {
+      const y = r * ch;
+      const offset = r % 2 === 1 ? tw * 0.5 : 0;
+      for (let c = -1; c <= tabs; c++) {
+        const tx = c * tw + offset;
+        const shade = Math.round((rand() - 0.5) * 18);
+        cCtx.fillStyle = shiftHex(color, shade);
+        cCtx.fillRect(tx, y, tw, ch);
+        bCtx.fillStyle = shade > 0 ? '#a8a8a8' : '#8a8a8a';
+        bCtx.fillRect(tx + 1, y + 1, tw - 2, ch - 4);
+
+        // Staggered vertical tab slit
+        cCtx.fillStyle = secondary;
+        cCtx.globalAlpha = 0.72;
+        cCtx.fillRect(tx, y, 2, ch);
+        cCtx.globalAlpha = 1;
+        bCtx.fillStyle = '#383838';
+        bCtx.fillRect(tx, y, 2, ch);
+      }
+      // Architectural shadow band along course bottom
+      cCtx.fillStyle = secondary;
+      cCtx.globalAlpha = 0.78;
+      cCtx.fillRect(0, y + ch - 4.5, size, 4.5);
+      cCtx.globalAlpha = 1;
+      bCtx.fillStyle = '#2d2d2d';
+      bCtx.fillRect(0, y + ch - 4.5, size, 4.5);
+    }
+    // Fine asphalt/clay granule speckles
+    for (let i = 0; i < 650; i++) {
+      cCtx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.08)';
+      cCtx.fillRect(rand() * size, rand() * size, 2, 2);
+    }
+  } else if (kind === 'metal-roof') {
+    const panels = 8;
+    const pw = size / panels;
+    for (let p = 0; p < panels; p++) {
+      const px = p * pw;
+      const shade = Math.round((rand() - 0.5) * 10);
+      cCtx.fillStyle = shiftHex(color, shade);
+      cCtx.fillRect(px, 0, pw, size);
+      // Subtle vertical brushed streaks
+      for (let g = 0; g < 8; g++) {
+        cCtx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.05)';
+        cCtx.fillRect(px + rand() * (pw - 5), 0, 1.5, size);
+      }
+      // Raised standing-seam rib (highlight + shadow pair)
+      cCtx.fillStyle = shiftHex(color, 28);
+      cCtx.fillRect(px, 0, 2.5, size);
+      cCtx.fillStyle = secondary;
+      cCtx.fillRect(px + 2.5, 0, 3, size);
+      bCtx.fillStyle = '#e0e0e0';
+      bCtx.fillRect(px, 0, 3, size);
+      bCtx.fillStyle = '#383838';
+      bCtx.fillRect(px + 3, 0, 2.5, size);
+    }
   }
 
   const map = new THREE.CanvasTexture(colorCanvas);
@@ -267,7 +327,8 @@ export function getProceduralMaterial(
   const baseParams: THREE.MeshStandardMaterialParameters = {
     color: matDef.textureKind === 'solid' ? new THREE.Color(matDef.color) : 0xffffff,
     roughness,
-    metalness: matDef.finish === 'semi-gloss' ? 0.04 : 0.0,
+    metalness:
+      matDef.textureKind === 'metal-roof' ? 0.36 : matDef.finish === 'semi-gloss' ? 0.04 : 0.0,
     emissive: isSelected ? new THREE.Color('#0ea5e9') : new THREE.Color('#000000'),
     emissiveIntensity: isSelected ? 0.16 : 0,
   };
@@ -286,9 +347,11 @@ export function getProceduralMaterial(
     baseParams.bumpScale =
       matDef.textureKind === 'plaster'
         ? 0.004
-        : matDef.textureKind === 'grass'
-          ? 0.015
-          : 0.012;
+        : matDef.textureKind === 'shingle' || matDef.textureKind === 'metal-roof'
+          ? 0.016
+          : matDef.textureKind === 'grass'
+            ? 0.015
+            : 0.012;
   }
 
   const mat = new THREE.MeshStandardMaterial(baseParams);

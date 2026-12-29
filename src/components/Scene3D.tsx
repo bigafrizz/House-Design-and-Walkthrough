@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { Footprints, Layers, Lock, Unlock } from 'lucide-react';
+import { Footprints, Home, Layers, Lock, Unlock } from 'lucide-react';
 import { DEFAULT_CEILING_MATERIAL, resolveMaterial } from '../data/catalog';
 import { useProjectStore } from '../state/useProjectStore';
 import { buildAssetMesh, disposeObject3D } from '../three/proceduralAssets';
@@ -10,6 +10,7 @@ import {
   disposeTextureCache,
   getProceduralMaterial,
 } from '../three/proceduralTextures';
+import { buildRoofGroup } from '../three/roofBuilder';
 import { buildStairGroup } from '../three/stairBuilder';
 import { buildWallGroup } from '../three/wallBuilder';
 import type { FloorLevel, Point2D, Selection } from '../types/project';
@@ -142,6 +143,7 @@ export const Scene3D: React.FC = () => {
   const [pointerLocked, setPointerLocked] = useState(false);
   const [eyeHeight, setEyeHeight] = useState(1.65);
   const [walkLevel, setWalkLevel] = useState<FloorLevel>('main');
+  const [walkRoofVisible, setWalkRoofVisible] = useState(true);
 
   // Refs synced cleanly for animation loop without recreating WebGL context
   const projectRef = useRef(project);
@@ -471,6 +473,7 @@ export const Scene3D: React.FC = () => {
       walkFloorYRef.current = 0;
       walkLevelRef.current = 'main';
       setWalkLevel('main');
+      setWalkRoofVisible(true);
       const mainRooms = projectRef.current.rooms.filter((r) => normalizeLevel(r.level) === 'main');
       const spawnRoom =
         mainRooms.find((r) => r.name.toLowerCase().includes('entry')) ??
@@ -735,6 +738,15 @@ export const Scene3D: React.FC = () => {
       worldGroup.add(wallGroup);
     }
 
+    // 3b. House roof (shown automatically in Walkthrough via walkRoofVisible, toggleable in Orbit)
+    const showRoof =
+      (project.roof?.style ?? 'hip') !== 'none' &&
+      (viewMode === 'walkthrough' ? walkRoofVisible : Boolean(project.settings.showRoof));
+    if (showMain && showRoof) {
+      const roofGroup = buildRoofGroup(project);
+      if (roofGroup) worldGroup.add(roofGroup);
+    }
+
     // 4. Staircases connecting Main Floor ↔ Basement
     for (const stair of stairs) {
       const isSel = selection?.kind === 'stair' && selection.id === stair.id;
@@ -760,7 +772,7 @@ export const Scene3D: React.FC = () => {
         worldGroup.add(ptLight);
       }
     }
-  }, [levelView3D, project, selection, viewMode]);
+  }, [levelView3D, project, selection, viewMode, walkRoofVisible]);
 
   const togglePointerLock = () => {
     const canvas = sceneRefs.current?.renderer.domElement;
@@ -844,6 +856,18 @@ export const Scene3D: React.FC = () => {
             <Layers className="h-3 w-3" />
             Ceilings
           </button>
+          <button
+            type="button"
+            onClick={() => updateSettings({ showRoof: !project.settings.showRoof })}
+            className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+              project.settings.showRoof
+                ? 'bg-blueprint-500/20 text-blueprint-400'
+                : 'text-studio-muted hover:bg-studio-hover hover:text-studio-text'
+            }`}
+          >
+            <Home className="h-3 w-3" />
+            Roof
+          </button>
         </div>
       )}
 
@@ -891,6 +915,20 @@ export const Scene3D: React.FC = () => {
           >
             {noclip ? 'Noclip: On' : 'Collision: On'}
           </button>
+          {(project.roof?.style ?? 'hip') !== 'none' && (
+            <button
+              type="button"
+              onClick={() => setWalkRoofVisible((v) => !v)}
+              className={`flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                walkRoofVisible
+                  ? 'bg-blueprint-500/20 text-blueprint-400'
+                  : 'bg-studio-card text-studio-muted hover:text-studio-text'
+              }`}
+            >
+              <Home className="h-3.5 w-3.5" />
+              {walkRoofVisible ? 'Roof: On' : 'Roof: Off'}
+            </button>
+          )}
           <button
             type="button"
             onClick={togglePointerLock}

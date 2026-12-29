@@ -5,6 +5,7 @@ import {
   DECOR_CATALOG,
   FOLIAGE_CATALOG,
   HARDSCAPE_PRESETS,
+  ROOF_PRESETS,
   findSurfaceElevationAt,
   getAssetMeta,
   resolveMaterial,
@@ -14,6 +15,7 @@ import {
   BASEMENT_FLOOR_Y,
   BASEMENT_WALL_HEIGHT,
   clampOpeningToWall,
+  computeMainRoofBounds,
   computeWallJoinAdjustments,
   fitHoleInsidePolygon,
   getLevelElevation,
@@ -30,7 +32,7 @@ import {
   wallAngle,
   wallLength,
 } from '../src/utils/geometry';
-import { validateAndNormalizeProject } from '../src/utils/projectIO';
+import { DEFAULT_ROOF_CONFIG, validateAndNormalizeProject } from '../src/utils/projectIO';
 import {
   LOT_SIZE_PRESETS,
   MAX_PARCEL_AREA_SQM,
@@ -747,5 +749,67 @@ describe('samplePlan and projectIO', () => {
     assert.equal(validateAndNormalizeProject(blank).ok, true);
     assert.equal(blank.walls.length, 0);
     assert.deepEqual(blank.stairs, []);
+    assert.deepEqual(blank.roof, DEFAULT_ROOF_CONFIG);
+  });
+
+  it('includes roof presets, computes main-floor roof bounds, and normalizes legacy roof JSON', () => {
+    assert.equal(ROOF_PRESETS.length, 7);
+    for (const preset of ROOF_PRESETS) {
+      assert.equal(preset.category, 'roof');
+      assert.ok(BUILTIN_MATERIALS[preset.id], `Missing ${preset.id} in BUILTIN_MATERIALS`);
+    }
+
+    const sample = createSampleProject();
+    const bounds = computeMainRoofBounds(sample.walls, sample.rooms);
+    assert.equal(bounds.valid, true);
+    // 42' x 30' walls with 6" thickness -> 42.5' x 30.5'
+    assert.ok(Math.abs(bounds.width - ft(42.5)) < 0.02, `Expected ~42.5 ft width, got ${bounds.width}`);
+    assert.ok(Math.abs(bounds.depth - ft(30.5)) < 0.02, `Expected ~30.5 ft depth, got ${bounds.depth}`);
+    assert.ok(Math.abs(bounds.wallTopY - ft(9)) < 1e-4);
+
+    // Empty project returns invalid bounds
+    const emptyBounds = computeMainRoofBounds([], []);
+    assert.equal(emptyBounds.valid, false);
+
+    // Preserves custom roof config
+    const custom = {
+      ...sample,
+      roof: {
+        style: 'gable' as const,
+        pitch: 6,
+        overhang: 0.6,
+        ridgeAxis: 'north-south' as const,
+        materialId: 'roof-standing-seam-dark',
+        fasciaColorId: 'paint-charcoal',
+      },
+    };
+    const customRes = validateAndNormalizeProject(custom);
+    assert.equal(customRes.ok, true);
+    if (customRes.ok) {
+      assert.deepEqual(customRes.data.roof, custom.roof);
+    }
+
+    // Legacy JSON without roof or settings.showRoof defaults cleanly
+    const legacy: Record<string, unknown> = JSON.parse(JSON.stringify(sample));
+    delete legacy.roof;
+    delete (legacy.settings as Record<string, unknown>).showRoof;
+    const legacyRes = validateAndNormalizeProject(legacy);
+    assert.equal(legacyRes.ok, true);
+    if (legacyRes.ok) {
+      assert.deepEqual(legacyRes.data.roof, DEFAULT_ROOF_CONFIG);
+      assert.equal(legacyRes.data.settings.showRoof, false);
+    }
+
+    // Out-of-range pitch/overhang are clamped; non-object roof is rejected
+    const clampedRes = validateAndNormalizeProject({
+      ...sample,
+      roof: { style: 'shed', pitch: 99, overhang: -2, ridgeAxis: 'auto', materialId: 'roof-terracotta-tile', fasciaColorId: 'paint-alabaster' },
+    });
+    assert.equal(clampedRes.ok, true);
+    if (clampedRes.ok) {
+      assert.equal(clampedRes.data.roof?.pitch, 12);
+      assert.equal(clampedRes.data.roof?.overhang, 0);
+    }
+    assert.equal(validateAndNormalizeProject({ ...sample, roof: 'invalid' }).ok, false);
   });
 });
