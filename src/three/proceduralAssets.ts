@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getAssetMeta } from '../data/catalog';
 import type { PlacedItem } from '../types/project';
+import { getLevelElevation } from '../utils/geometry';
 
 function stdMat(
   color: string | number,
@@ -1350,6 +1351,315 @@ export function buildAssetMesh(
       break;
     }
 
+    // === 7' Closet Shelf & Rod + Utilities ===
+    case 'storage-closet-shelf': {
+      // Top shelf face sits exactly at local y = 0 (so defaultElevationY = 2.1336m puts shelf at 7' 0")
+      const shelfMat = stdMat(accent, 0.56);
+      const bracketMat = stdMat('#475569', 0.42, 0.68);
+      const chrome = stdMat('#d4dae0', 0.2, 0.9);
+      const shelfW = 1.524;
+      const shelfD = 0.42;
+      // Shelf board (local -0.025..0.0) & rear wall cleat
+      addBox(group, shelfW, 0.028, shelfD, 0, -0.014, 0, shelfMat);
+      addBox(group, shelfW, 0.075, 0.022, 0, -0.065, -shelfD * 0.5 + 0.011, shelfMat);
+      // 3 L-support brackets underneath
+      for (const bx of [-0.56, 0, 0.56]) {
+        addBox(group, 0.028, 0.19, 0.026, bx, -0.12, -shelfD * 0.5 + 0.014, bracketMat);
+        addBox(group, 0.028, 0.026, shelfD * 0.78, bx, -0.04, -shelfD * 0.11, bracketMat);
+        const strut = addBox(group, 0.022, 0.022, 0.34, bx, -0.13, -0.05, bracketMat);
+        strut.rotation.x = -0.58;
+      }
+      // Twin drop-flanges + chrome clothes hanging rod (at y = -0.14)
+      for (const fx of [-0.56, 0.56]) {
+        addBox(group, 0.026, 0.14, 0.028, fx, -0.08, 0.04, bracketMat);
+      }
+      const rod = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.016, 0.016, shelfW - 0.08, 14),
+        chrome,
+      );
+      rod.rotation.z = Math.PI / 2;
+      rod.position.set(0, -0.14, 0.04);
+      rod.castShadow = true;
+      group.add(rod);
+      // 4 subtle hangers dangling from rod
+      const hangerMat = stdMat('#8d6748', 0.65);
+      for (const hx of [-0.38, -0.14, 0.16, 0.38]) {
+        addBox(group, 0.014, 0.06, 0.014, hx, -0.175, 0.04, chrome);
+        addBox(group, 0.018, 0.018, 0.34, hx, -0.25, 0.04, hangerMat);
+        const armL = addBox(group, 0.016, 0.016, 0.18, hx, -0.22, -0.04, hangerMat);
+        armL.rotation.x = 0.42;
+        const armR = addBox(group, 0.016, 0.016, 0.18, hx, -0.22, 0.12, hangerMat);
+        armR.rotation.x = -0.42;
+      }
+      break;
+    }
+
+    case 'util-water-heater': {
+      const tankMat = stdMat(accent, 0.38, 0.32);
+      const copper = stdMat('#b87333', 0.3, 0.8);
+      const chrome = stdMat('#cbd5e1', 0.25, 0.85);
+      // Drip pan
+      const pan = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.31, 0.3, 0.06, 20),
+        stdMat('#64748b', 0.45, 0.68),
+      );
+      pan.position.set(0, 0.03, 0);
+      group.add(pan);
+      // Main cylindrical tank
+      const tank = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.26, 0.26, 1.44, 22),
+        tankMat,
+      );
+      tank.position.set(0, 0.78, 0);
+      tank.castShadow = true;
+      tank.receiveShadow = true;
+      group.add(tank);
+      // Top cap dome & flue draft hood
+      const cap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.265, 0.04, 20),
+        stdMat('#475569', 0.4, 0.6),
+      );
+      cap.position.set(0, 1.51, 0);
+      group.add(cap);
+      const flue = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.09, 0.18, 12),
+        chrome,
+      );
+      flue.position.set(0, 1.6, 0);
+      group.add(flue);
+      // Hot (red collar) & cold (blue collar) copper supply pipes
+      for (const [px, col] of [[-0.12, '#dc2626'], [0.12, '#2563eb']] as const) {
+        const pipe = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.014, 0.014, 0.22, 10),
+          copper,
+        );
+        pipe.position.set(px, 1.62, -0.02);
+        group.add(pipe);
+        const ring = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.026, 0.026, 0.018, 10),
+          stdMat(col, 0.45),
+        );
+        ring.position.set(px, 1.535, -0.02);
+        group.add(ring);
+      }
+      // Side T&P discharge pipe & front burner control box
+      const tp = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.012, 0.012, 1.18, 8),
+        copper,
+      );
+      tp.position.set(0.28, 0.72, 0);
+      group.add(tp);
+      addBox(group, 0.14, 0.18, 0.05, 0, 0.34, 0.255, stdMat('#1f2937', 0.48));
+      addBox(group, 0.04, 0.04, 0.03, 0, 0.38, 0.285, stdMat('#ef4444', 0.4));
+      break;
+    }
+
+    case 'util-washer-dryer': {
+      const bodyMat = stdMat(accent, 0.32, 0.16);
+      const chrome = stdMat('#d4dae0', 0.18, 0.9);
+      const glass = stdMat('#1e293b', 0.14, 0.42);
+      // Clean flat continuous top surface (y = 0.98)
+      for (const ux of [-0.365, 0.365]) {
+        addBox(group, 0.69, 0.94, 0.76, ux, 0.47, 0, bodyMat);
+        // Front-load circular porthole door & chrome bezel
+        const bezel = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.22, 0.22, 0.035, 22),
+          chrome,
+        );
+        bezel.rotation.x = Math.PI / 2;
+        bezel.position.set(ux, 0.44, 0.385);
+        group.add(bezel);
+        const drum = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.17, 0.17, 0.042, 20),
+          glass,
+        );
+        drum.rotation.x = Math.PI / 2;
+        drum.position.set(ux, 0.44, 0.39);
+        group.add(drum);
+        // Control fascia strip, dial & detergent drawer
+        addBox(group, 0.66, 0.14, 0.025, ux, 0.85, 0.38, stdMat('#cbd5e1', 0.42));
+        const dial = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.034, 0.034, 0.03, 14),
+          stdMat('#1f2937', 0.45),
+        );
+        dial.rotation.x = Math.PI / 2;
+        dial.position.set(ux, 0.85, 0.4);
+        group.add(dial);
+        addBox(group, 0.14, 0.08, 0.02, ux - 0.22, 0.85, 0.395, bodyMat);
+      }
+      // Subtle shared folding top panel at exact y = 0.98
+      addBox(group, 1.44, 0.04, 0.78, 0, 0.96, 0, stdMat('#f1f5f9', 0.35));
+      break;
+    }
+
+    case 'util-washer-dryer-stack': {
+      const bodyMat = stdMat(accent, 0.32, 0.16);
+      const chrome = stdMat('#d4dae0', 0.18, 0.9);
+      const glass = stdMat('#1e293b', 0.14, 0.42);
+      addBox(group, 0.72, 1.94, 0.78, 0, 0.97, 0, bodyMat);
+      addBox(group, 0.73, 0.025, 0.79, 0, 0.96, 0, stdMat('#64748b', 0.55));
+      for (const cy of [0.46, 1.42]) {
+        const bezel = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.22, 0.22, 0.035, 22),
+          chrome,
+        );
+        bezel.rotation.x = Math.PI / 2;
+        bezel.position.set(0, cy, 0.395);
+        group.add(bezel);
+        const drum = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.17, 0.17, 0.042, 20),
+          glass,
+        );
+        drum.rotation.x = Math.PI / 2;
+        drum.position.set(0, cy, 0.4);
+        group.add(drum);
+      }
+      // Mid-level control band for both units
+      addBox(group, 0.68, 0.16, 0.028, 0, 1.06, 0.39, stdMat('#334155', 0.42));
+      addBox(group, 0.68, 0.12, 0.028, 0, 0.86, 0.39, stdMat('#cbd5e1', 0.42));
+      break;
+    }
+
+    case 'util-furnace': {
+      const cabinetMat = stdMat(accent, 0.48, 0.55);
+      const ductMat = stdMat('#aeb6be', 0.38, 0.72);
+      // Main forced-air steel cabinet
+      addBox(group, 0.64, 1.48, 0.74, 0, 0.74, 0, cabinetMat);
+      // Vertical galvanized supply plenum duct rising to 2.18m
+      addBox(group, 0.52, 0.72, 0.56, 0, 1.82, 0, ductMat);
+      // Side return air drop box
+      addBox(group, 0.22, 1.24, 0.44, -0.42, 1.15, 0, ductMat);
+      // Front louvered return grille & status LED
+      addBox(group, 0.52, 0.48, 0.025, 0, 0.42, 0.375, stdMat('#334155', 0.55));
+      for (let i = 0; i < 6; i++) {
+        addBox(group, 0.46, 0.015, 0.032, 0, 0.24 + i * 0.072, 0.38, stdMat('#1f242c', 0.6));
+      }
+      addBox(group, 0.035, 0.035, 0.02, 0.22, 1.22, 0.376, stdMat('#22c55e', 0.3));
+      break;
+    }
+
+    case 'util-ac-condenser': {
+      const padMat = stdMat('#b4b8bc', 0.9);
+      const chassisMat = stdMat(accent, 0.48, 0.52);
+      const darkMat = stdMat('#1f242c', 0.65);
+      // Concrete equipment pad
+      addBox(group, 0.98, 0.08, 0.98, 0, 0.04, 0, padMat);
+      // Louvered condenser cabinet
+      addBox(group, 0.84, 0.78, 0.84, 0, 0.47, 0, chassisMat);
+      // Side horizontal vent ribs
+      for (let i = 0; i < 6; i++) {
+        const ly = 0.22 + i * 0.1;
+        addBox(group, 0.86, 0.02, 0.68, 0, ly, 0, darkMat);
+        addBox(group, 0.68, 0.02, 0.86, 0, ly, 0, darkMat);
+      }
+      // Top circular fan shroud & blades
+      const shroud = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.34, 0.05, 20),
+        darkMat,
+      );
+      shroud.position.set(0, 0.865, 0);
+      group.add(shroud);
+      for (const ang of [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
+        const bar = addBox(group, 0.6, 0.015, 0.02, 0, 0.892, 0, steelMat);
+        bar.rotation.y = ang;
+      }
+      // Rear refrigerant line stub
+      const lineStub = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.025, 0.025, 0.22, 8),
+        stdMat('#374151', 0.8),
+      );
+      lineStub.rotation.x = Math.PI / 2;
+      lineStub.position.set(0.28, 0.32, -0.46);
+      group.add(lineStub);
+      break;
+    }
+
+    case 'util-garden-hose': {
+      const hoseMat = stdMat(accent, 0.56);
+      const brass = stdMat('#c89d46', 0.32, 0.82);
+      const plateMat = stdMat('#334155', 0.45, 0.72);
+      // Wall mounting plate & brass hose bib spigot
+      addBox(group, 0.38, 0.34, 0.03, 0, 0, -0.15, plateMat);
+      const spigot = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.14, 10), brass);
+      spigot.rotation.x = Math.PI / 2;
+      spigot.position.set(-0.22, 0.14, -0.09);
+      group.add(spigot);
+      addBox(group, 0.06, 0.018, 0.06, -0.22, 0.19, -0.04, stdMat('#dc2626', 0.45));
+      // Steel reel spool + coiled green hose torus rings
+      const drum = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.18, 0.26, 18),
+        plateMat,
+      );
+      drum.rotation.z = Math.PI / 2;
+      drum.position.set(0, 0, 0.01);
+      group.add(drum);
+      for (const tx of [-0.08, -0.02, 0.04, 0.1]) {
+        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.026, 8, 18), hoseMat);
+        coil.rotation.y = Math.PI / 2;
+        coil.position.set(tx, 0, 0.01);
+        coil.castShadow = true;
+        group.add(coil);
+      }
+      // Side crank handle + brass spray nozzle
+      addBox(group, 0.04, 0.18, 0.025, 0.19, 0.05, 0.01, steelMat);
+      addBox(group, 0.08, 0.028, 0.028, 0.23, 0.13, 0.01, darkWood);
+      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.024, 0.14, 8), brass);
+      nozzle.rotation.z = 0.6;
+      nozzle.position.set(-0.16, -0.14, 0.14);
+      group.add(nozzle);
+      break;
+    }
+
+    case 'util-utility-sink': {
+      const basinMat = stdMat(accent, 0.34, 0.04);
+      const legMat = stdMat('#475569', 0.42, 0.72);
+      const chrome = stdMat('#d4dae0', 0.2, 0.9);
+      // 4 tubular steel legs
+      for (const lx of [-0.28, 0.28]) {
+        for (const lz of [-0.22, 0.22]) {
+          addBox(group, 0.036, 0.5, 0.036, lx, 0.25, lz, legMat);
+        }
+      }
+      // Deep molded laundry tub (4 outer walls + bottom)
+      addBox(group, 0.68, 0.04, 0.58, 0, 0.5, 0, basinMat);
+      addBox(group, 0.68, 0.36, 0.045, 0, 0.7, -0.268, basinMat);
+      addBox(group, 0.68, 0.36, 0.045, 0, 0.7, 0.268, basinMat);
+      addBox(group, 0.045, 0.36, 0.5, -0.318, 0.7, 0, basinMat);
+      addBox(group, 0.045, 0.36, 0.5, 0.318, 0.7, 0, basinMat);
+      // P-trap drain pipe underneath
+      const drain = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.26, 10), legMat);
+      drain.position.set(0, 0.36, 0);
+      group.add(drain);
+      // High-arc chrome faucet
+      const spoutV = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.018, 0.24, 10), chrome);
+      spoutV.position.set(0, 0.98, -0.24);
+      group.add(spoutV);
+      const spoutH = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.2, 10), chrome);
+      spoutH.rotation.x = Math.PI / 2;
+      spoutH.position.set(0, 1.09, -0.15);
+      group.add(spoutH);
+      for (const hx of [-0.09, 0.09]) {
+        addBox(group, 0.05, 0.02, 0.025, hx, 0.91, -0.24, chrome);
+      }
+      break;
+    }
+
+    case 'util-electrical-panel': {
+      const boxMat = stdMat(accent, 0.45, 0.66);
+      const darkMat = stdMat('#374151', 0.55, 0.5);
+      // Flush NEMA steel load center enclosure
+      addBox(group, 0.44, 0.78, 0.14, 0, 0, 0, boxMat);
+      addBox(group, 0.38, 0.7, 0.014, 0, 0, 0.072, stdMat('#525a66', 0.42, 0.6));
+      // Door latch & caution yellow strip
+      addBox(group, 0.025, 0.06, 0.025, 0.15, 0, 0.085, darkMat);
+      addBox(group, 0.16, 0.04, 0.016, 0, 0.24, 0.082, stdMat('#eab308', 0.5));
+      // Top conduit stub
+      const cond = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.22, 10), boxMat);
+      cond.position.set(0, 0.49, 0);
+      group.add(cond);
+      break;
+    }
+
     default: {
       addBox(group, 1.0, 0.8, 1.0, 0, 0.4, 0, accentMat);
       break;
@@ -1373,7 +1683,11 @@ export function buildAssetMesh(
     group.add(ring);
   }
 
-  group.position.set(item.position.x, item.position.y, item.position.z);
+  group.position.set(
+    item.position.x,
+    item.position.y + getLevelElevation(item.level),
+    item.position.z,
+  );
   group.rotation.y = item.rotationY;
   group.scale.setScalar(item.scale);
 

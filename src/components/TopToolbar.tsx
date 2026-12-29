@@ -5,6 +5,7 @@ import {
   FilePlus2,
   Footprints,
   Home,
+  Layers,
   LayoutGrid,
   PanelLeft,
   PanelRightClose,
@@ -30,10 +31,12 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ sidebarOpen, onToggleSid
 
   const project = useProjectStore((s) => s.project);
   const viewMode = useProjectStore((s) => s.viewMode);
+  const activeLevel = useProjectStore((s) => s.activeLevel);
   const canUndo = useProjectStore((s) => s.past.length > 0);
   const canRedo = useProjectStore((s) => s.future.length > 0);
 
   const setViewMode = useProjectStore((s) => s.setViewMode);
+  const setActiveLevel = useProjectStore((s) => s.setActiveLevel);
   const setProjectName = useProjectStore((s) => s.setProjectName);
   const setUnits = useProjectStore((s) => s.setUnits);
   const updateSettings = useProjectStore((s) => s.updateSettings);
@@ -98,31 +101,61 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ sidebarOpen, onToggleSid
         </div>
       </div>
 
-      {/* Center: View Mode Switcher */}
-      <nav
-        aria-label="Viewport Mode"
-        className="flex shrink-0 items-center gap-0.5 rounded-lg border border-studio-border bg-studio-panel p-0.5"
-      >
-        {modes.map(({ mode, label, icon }) => {
-          const active = viewMode === mode;
-          return (
+      {/* Center: View Mode & Floor Level Switchers */}
+      <div className="flex shrink-0 items-center gap-1.5">
+        <nav
+          aria-label="Viewport Mode"
+          className="flex shrink-0 items-center gap-0.5 rounded-lg border border-studio-border bg-studio-panel p-0.5"
+        >
+          {modes.map(({ mode, label, icon }) => {
+            const active = viewMode === mode;
+            return (
+              <button
+                key={mode}
+                id={`mode-${mode}`}
+                type="button"
+                onClick={() => setViewMode(mode)}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  active
+                    ? 'bg-blueprint-500 text-white shadow-sm'
+                    : 'text-studio-muted hover:bg-studio-hover hover:text-studio-text'
+                }`}
+              >
+                {icon}
+                <span className="hidden md:inline">{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div
+          aria-label="Floor Level"
+          className="flex shrink-0 items-center gap-0.5 rounded-lg border border-studio-border bg-studio-panel p-0.5"
+          title="Switch Active Floor Level (Main / Basement)"
+        >
+          <Layers className="ml-1.5 mr-0.5 hidden h-3.5 w-3.5 text-studio-muted sm:inline" />
+          {(
+            [
+              { id: 'main', label: 'Main' },
+              { id: 'basement', label: 'Basement' },
+            ] as const
+          ).map((lvl) => (
             <button
-              key={mode}
-              id={`mode-${mode}`}
+              key={lvl.id}
+              id={`level-${lvl.id}`}
               type="button"
-              onClick={() => setViewMode(mode)}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                active
+              onClick={() => setActiveLevel(lvl.id)}
+              className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                activeLevel === lvl.id
                   ? 'bg-blueprint-500 text-white shadow-sm'
                   : 'text-studio-muted hover:bg-studio-hover hover:text-studio-text'
               }`}
             >
-              {icon}
-              <span className="hidden md:inline">{label}</span>
+              {lvl.label}
             </button>
-          );
-        })}
-      </nav>
+          ))}
+        </div>
+      </div>
 
       {/* Right: Sun, History, Units, Plan Presets, Import/Export */}
       <div className="flex shrink-0 items-center gap-1.5">

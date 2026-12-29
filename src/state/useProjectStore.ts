@@ -6,7 +6,9 @@ import type {
   DoorStyle,
   DoorSwingSide,
   EditorTool,
+  FloorLevel,
   Hardscape,
+  LevelView3D,
   MaterialDefinition,
   MaterialTarget,
   Opening,
@@ -18,12 +20,18 @@ import type {
   Room,
   Selection,
   SidebarTab,
+  Staircase,
   UnitSystem,
   ViewMode,
   Wall,
   WallSide,
 } from '../types/project';
-import { clampOpeningToWall, wallLength } from '../utils/geometry';
+import {
+  BASEMENT_WALL_HEIGHT,
+  clampOpeningToWall,
+  normalizeLevel,
+  wallLength,
+} from '../utils/geometry';
 import { loadFromLocalStorage, saveToLocalStorage } from '../utils/projectIO';
 import { MAX_PARCEL_AREA_SQM } from '../utils/units';
 
@@ -64,6 +72,8 @@ interface ProjectStore {
   future: ProjectData[];
 
   viewMode: ViewMode;
+  activeLevel: FloorLevel;
+  levelView3D: LevelView3D;
   activeTool: EditorTool;
   placingAssetId: string | null;
   placingRotationY: number;
@@ -77,6 +87,8 @@ interface ProjectStore {
 
   // UI controls
   setViewMode: (mode: ViewMode) => void;
+  setActiveLevel: (level: FloorLevel) => void;
+  setLevelView3D: (mode: LevelView3D) => void;
   setActiveTool: (tool: EditorTool, assetId?: string | null) => void;
   rotatePlacingAsset: (deltaRadians?: number) => void;
   togglePlacingDoorHinge: () => void;
@@ -124,6 +136,11 @@ interface ProjectStore {
   addRoom: (polygon: Point2D[], name?: string, floorMaterialId?: string) => Room;
   updateRoom: (id: string, patch: Partial<Room>) => void;
   deleteRoom: (id: string) => void;
+
+  // Staircases
+  addStaircase: (x: number, z: number, rotationY?: number) => Staircase;
+  updateStaircase: (id: string, patch: Partial<Staircase>, recordHistory?: boolean) => void;
+  deleteStaircase: (id: string) => void;
 
   // Landscape
   addHardscape: (polygon: Point2D[], name?: string, materialId?: string) => Hardscape;
@@ -244,6 +261,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   future: [],
 
   viewMode: getInitialViewMode(),
+  activeLevel: 'main',
+  levelView3D: 'all',
   activeTool: 'select',
   placingAssetId: null,
   placingRotationY: 0,
@@ -257,12 +276,46 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
 
   setViewMode: (mode) => set({ viewMode: mode }),
 
+  setActiveLevel: (level) =>
+    set((state) => {
+      const sel = state.selection;
+      let nextSel = sel;
+      if (sel && sel.kind !== 'stair') {
+        if (sel.kind === 'wall') {
+          const w = state.project.walls.find((x) => x.id === sel.id);
+          if (!w || normalizeLevel(w.level) !== level) nextSel = null;
+        } else if (sel.kind === 'opening') {
+          const op = state.project.openings.find((x) => x.id === sel.id);
+          const w = op ? state.project.walls.find((x) => x.id === op.wallId) : undefined;
+          if (!w || normalizeLevel(w.level) !== level) nextSel = null;
+        } else if (sel.kind === 'room') {
+          const r = state.project.rooms.find((x) => x.id === sel.id);
+          if (!r || normalizeLevel(r.level) !== level) nextSel = null;
+        } else if (sel.kind === 'decor') {
+          const d = state.project.decor.find((x) => x.id === sel.id);
+          if (!d || normalizeLevel(d.level) !== level) nextSel = null;
+        } else {
+          nextSel = null;
+        }
+      }
+      return {
+        activeLevel: level,
+        levelView3D: level === 'basement' ? 'basement' : 'all',
+        selection: nextSel,
+      };
+    }),
+
+  setLevelView3D: (mode) => set({ levelView3D: mode }),
+
   setActiveTool: (tool, assetId = null) =>
-    set({
+    set((state) => ({
       activeTool: tool,
       placingAssetId: assetId,
       placingRotationY: 0,
-    }),
+      ...(tool === 'hardscape' || tool === 'place-foliage'
+        ? { activeLevel: 'main' as const, levelView3D: 'all' as const }
+        : { activeLevel: state.activeLevel }),
+    })),
 
   rotatePlacingAsset: (deltaRadians = Math.PI / 4) =>
     set((state) => ({
@@ -350,15 +403,18 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     })),
 
   addWall: (start, end) => {
+    const level = get().activeLevel;
+    const isBasement = level === 'basement';
     const wall: Wall = {
       id: makeId('wall'),
       start: { x: Number(start.x.toFixed(4)), z: Number(start.z.toFixed(4)) },
       end: { x: Number(end.x.toFixed(4)), z: Number(end.z.toFixed(4)) },
-      thickness: 0.1524,
-      height: 2.7432,
-      interiorPaintId: 'paint-alabaster',
-      exteriorPaintId: 'paint-swiss-coffee',
+      thickness: isBasement ? 0.2032 : 0.1524,
+      height: isBasement ? BASEMENT_WALL_HEIGHT : 2.7432,
+      interiorPaintId: isBasement ? 'paint-warm-greige' : 'paint-alabaster',
+      exteriorPaintId: isBasement ? 'paint-driftwood' : 'paint-swiss-coffee',
       trimId: 'paint-crisp-white',
+      level,
     };
     set((state) => ({
       past: pushPast(state.past, state.project),
@@ -559,15 +615,18 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       selection: state.selection?.id === id ? null : state.selection,
     })),
 
-  addRoom: (polygon, name, floorMaterialId = 'floor-white-oak') => {
-    const count = get().project.rooms.length + 1;
+  addRoom: (polygon, name, floorMaterialId) => {
+    const level = get().activeLevel;
+    const isBasement = level === 'basement';
+    const levelRooms = get().project.rooms.filter((r) => normalizeLevel(r.level) === level).length;
     const room: Room = {
       id: makeId('room'),
-      name: name ?? `Room ${count}`,
+      name: name ?? (isBasement ? `Basement Room ${levelRooms + 1}` : `Room ${levelRooms + 1}`),
       polygon: polygon.map((p) => ({ x: Number(p.x.toFixed(4)), z: Number(p.z.toFixed(4)) })),
-      floorMaterialId,
+      floorMaterialId: floorMaterialId ?? (isBasement ? 'floor-concrete' : 'floor-white-oak'),
       ceilingMaterialId: 'ceiling-matte-white',
       elevation: 0,
+      level,
     };
     set((state) => ({
       past: pushPast(state.past, state.project),
@@ -600,6 +659,58 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       project: touchProject({
         ...state.project,
         rooms: state.project.rooms.filter((r) => r.id !== id),
+      }),
+      selection: state.selection?.id === id ? null : state.selection,
+    })),
+
+  addStaircase: (x, z, rotationY = 0) => {
+    const stair: Staircase = {
+      id: makeId('stair'),
+      position: { x: Number(x.toFixed(4)), z: Number(z.toFixed(4)) },
+      width: 1.0668,
+      length: 3.3528,
+      rotationY,
+      railings: 'both',
+      topGuardrail: true,
+    };
+    set((state) => ({
+      past: pushPast(state.past, state.project),
+      future: [],
+      project: touchProject({
+        ...state.project,
+        stairs: [...(state.project.stairs ?? []), stair],
+      }),
+      selection: { kind: 'stair', id: stair.id },
+      sidebarTab: 'inspect',
+    }));
+    return stair;
+  },
+
+  updateStaircase: (id, patch, recordHistory = true) =>
+    set((state) => ({
+      past: recordHistory ? pushPast(state.past, state.project) : state.past,
+      future: recordHistory ? [] : state.future,
+      project: touchProject({
+        ...state.project,
+        stairs: (state.project.stairs ?? []).map((st) => {
+          if (st.id !== id) return st;
+          const merged = { ...st, ...patch };
+          return {
+            ...merged,
+            width: Math.max(0.7, Math.min(2.4, merged.width)),
+            length: Math.max(2.0, Math.min(5.5, merged.length)),
+          };
+        }),
+      }),
+    })),
+
+  deleteStaircase: (id) =>
+    set((state) => ({
+      past: pushPast(state.past, state.project),
+      future: [],
+      project: touchProject({
+        ...state.project,
+        stairs: (state.project.stairs ?? []).filter((st) => st.id !== id),
       }),
       selection: state.selection?.id === id ? null : state.selection,
     })),
@@ -707,11 +818,14 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
 
   addPlacedItem: (kind, assetId, x, z, rotationY = 0, y) => {
     const meta = getAssetMeta(assetId);
+    const level: FloorLevel = kind === 'decor' ? get().activeLevel : 'main';
     const resolvedY =
       y !== undefined
         ? y
         : meta?.defaultSnapTarget === 'surface'
-          ? (findSurfaceElevationAt(x, z, get().project.decor) ?? meta.defaultElevationY ?? 0.91)
+          ? (findSurfaceElevationAt(x, z, get().project.decor, undefined, level) ??
+            meta.defaultElevationY ??
+            0.91)
           : (meta?.defaultElevationY ?? 0);
     const item: PlacedItem = {
       id: makeId(kind === 'decor' ? 'dec' : 'fol'),
@@ -725,6 +839,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       rotationY,
       scale: 1,
       snapTarget: meta?.defaultSnapTarget ?? 'floor',
+      level,
     };
     set((state) => ({
       past: pushPast(state.past, state.project),
@@ -860,6 +975,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       past: pushPast(state.past, state.project),
       future: [],
       project: createSampleProject(),
+      activeLevel: 'main',
+      levelView3D: 'all',
       selection: null,
       activeTool: 'select',
       placingAssetId: null,
@@ -870,6 +987,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       past: pushPast(state.past, state.project),
       future: [],
       project: createBlankProject(),
+      activeLevel: 'main',
+      levelView3D: 'all',
       selection: null,
       activeTool: 'wall',
       placingAssetId: null,
@@ -880,6 +999,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       past: pushPast(state.past, state.project),
       future: [],
       project: data,
+      activeLevel: 'main',
+      levelView3D: 'all',
       selection: null,
       activeTool: 'select',
       placingAssetId: null,
@@ -892,6 +1013,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     if (sel.kind === 'wall') state.deleteWall(sel.id);
     else if (sel.kind === 'opening') state.deleteOpening(sel.id);
     else if (sel.kind === 'room') state.deleteRoom(sel.id);
+    else if (sel.kind === 'stair') state.deleteStaircase(sel.id);
     else if (sel.kind === 'hardscape') state.deleteHardscape(sel.id);
     else state.deletePlacedItem(sel.kind, sel.id);
   },

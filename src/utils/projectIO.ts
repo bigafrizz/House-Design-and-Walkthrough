@@ -6,6 +6,7 @@ import type {
   Point2D,
   ProjectData,
   Room,
+  Staircase,
   Wall,
 } from '../types/project';
 
@@ -96,6 +97,24 @@ function isValidPlacedItem(val: unknown): val is PlacedItem {
   );
 }
 
+function isValidStaircase(val: unknown): val is Staircase {
+  return (
+    isRecord(val) &&
+    typeof val.id === 'string' &&
+    isPoint2D(val.position) &&
+    isFiniteNumber(val.width) &&
+    val.width > 0 &&
+    isFiniteNumber(val.length) &&
+    val.length > 0 &&
+    isFiniteNumber(val.rotationY) &&
+    (val.railings === 'both' ||
+      val.railings === 'left' ||
+      val.railings === 'right' ||
+      val.railings === 'none') &&
+    typeof val.topGuardrail === 'boolean'
+  );
+}
+
 export function validateAndNormalizeProject(
   raw: unknown,
 ): { ok: true; data: ProjectData } | { ok: false; error: string } {
@@ -113,6 +132,9 @@ export function validateAndNormalizeProject(
   }
   if (!Array.isArray(raw.rooms) || !raw.rooms.every(isValidRoom)) {
     return { ok: false, error: 'Invalid or corrupted rooms array.' };
+  }
+  if (raw.stairs !== undefined && (!Array.isArray(raw.stairs) || !raw.stairs.every(isValidStaircase))) {
+    return { ok: false, error: 'Invalid or corrupted stairs array.' };
   }
   if (!Array.isArray(raw.decor) || !raw.decor.every(isValidPlacedItem)) {
     return { ok: false, error: 'Invalid or corrupted decor array.' };
@@ -188,6 +210,7 @@ export function validateAndNormalizeProject(
     walls: raw.walls,
     openings: filteredOpenings,
     rooms: raw.rooms,
+    stairs: Array.isArray(raw.stairs) ? raw.stairs : [],
     landscape: {
       parcelBounds: {
         minX: landscape.parcelBounds.minX,

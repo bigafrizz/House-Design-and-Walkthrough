@@ -1,4 +1,5 @@
 import type { ProjectData } from '../types/project';
+import { BASEMENT_WALL_HEIGHT } from '../utils/geometry';
 import { ft, inches } from '../utils/units';
 
 /**
@@ -118,6 +119,63 @@ export function createSampleProject(): ProjectData {
         interiorPaintId: 'paint-warm-greige',
         exteriorPaintId: 'paint-alabaster',
         trimId: 'paint-crisp-white',
+      },
+
+      // === Partial Basement Walls (25' × 18', x: -21'..+4', z: -15'..+3', CLOCKWISE) ===
+      {
+        id: 'bwall-north',
+        start: { x: xWest, z: zNorth },
+        end: { x: xSpine, z: zNorth },
+        thickness: inches(8),
+        height: BASEMENT_WALL_HEIGHT,
+        interiorPaintId: 'paint-warm-greige',
+        exteriorPaintId: 'paint-driftwood',
+        trimId: 'paint-crisp-white',
+        level: 'basement',
+      },
+      {
+        id: 'bwall-east',
+        start: { x: xSpine, z: zNorth },
+        end: { x: xSpine, z: zBedSouth },
+        thickness: inches(8),
+        height: BASEMENT_WALL_HEIGHT,
+        interiorPaintId: 'paint-warm-greige',
+        exteriorPaintId: 'paint-driftwood',
+        trimId: 'paint-crisp-white',
+        level: 'basement',
+      },
+      {
+        id: 'bwall-south',
+        start: { x: xSpine, z: zBedSouth },
+        end: { x: xWest, z: zBedSouth },
+        thickness: inches(8),
+        height: BASEMENT_WALL_HEIGHT,
+        interiorPaintId: 'paint-warm-greige',
+        exteriorPaintId: 'paint-driftwood',
+        trimId: 'paint-crisp-white',
+        level: 'basement',
+      },
+      {
+        id: 'bwall-west',
+        start: { x: xWest, z: zBedSouth },
+        end: { x: xWest, z: zNorth },
+        thickness: inches(8),
+        height: BASEMENT_WALL_HEIGHT,
+        interiorPaintId: 'paint-warm-greige',
+        exteriorPaintId: 'paint-driftwood',
+        trimId: 'paint-crisp-white',
+        level: 'basement',
+      },
+      {
+        id: 'bwall-mech-partition',
+        start: { x: ft(-9), z: zNorth },
+        end: { x: ft(-9), z: zBedSouth },
+        thickness: intThick,
+        height: BASEMENT_WALL_HEIGHT,
+        interiorPaintId: 'paint-warm-greige',
+        exteriorPaintId: 'paint-warm-greige',
+        trimId: 'paint-crisp-white',
+        level: 'basement',
       },
     ],
     openings: [
@@ -255,6 +313,20 @@ export function createSampleProject(): ProjectData {
         swingSide: 'out',
         trimId: 'paint-crisp-white',
       },
+
+      // Basement Mechanical Partition (x = -9', length 18', measured North -> South from -15')
+      {
+        id: 'op-bsmt-door',
+        wallId: 'bwall-mech-partition',
+        type: 'door',
+        offset: ft(12), // z = -3' (aligned with stair bottom landing)
+        width: ft(3),
+        height: ft(6.8),
+        sillHeight: 0,
+        swing: 'left',
+        swingSide: 'in',
+        trimId: 'paint-crisp-white',
+      },
     ],
     rooms: [
       {
@@ -336,6 +408,47 @@ export function createSampleProject(): ProjectData {
         floorMaterialId: 'floor-honed-slate',
         ceilingMaterialId: 'ceiling-matte-white',
         elevation: 0,
+      },
+
+      // Partial Basement Rooms (25' × 18' = 450 sq ft under North-West wing)
+      {
+        id: 'room-bsmt-mech',
+        name: 'Basement Mechanical & Laundry',
+        polygon: [
+          { x: xWest, z: zNorth },
+          { x: ft(-9), z: zNorth },
+          { x: ft(-9), z: zBedSouth },
+          { x: xWest, z: zBedSouth },
+        ],
+        floorMaterialId: 'floor-concrete',
+        ceilingMaterialId: 'ceiling-matte-white',
+        elevation: 0,
+        level: 'basement',
+      },
+      {
+        id: 'room-bsmt-rec',
+        name: 'Basement Rec & Storage',
+        polygon: [
+          { x: ft(-9), z: zNorth },
+          { x: xSpine, z: zNorth },
+          { x: xSpine, z: zBedSouth },
+          { x: ft(-9), z: zBedSouth },
+        ],
+        floorMaterialId: 'floor-concrete',
+        ceilingMaterialId: 'ceiling-matte-white',
+        elevation: 0,
+        level: 'basement',
+      },
+    ],
+    stairs: [
+      {
+        id: 'stair-basement',
+        position: { x: ft(1.8), z: ft(-6.5) },
+        width: ft(3.5),
+        length: ft(10),
+        rotationY: 0,
+        railings: 'both',
+        topGuardrail: true,
       },
     ],
     landscape: {
@@ -528,8 +641,8 @@ export function createSampleProject(): ProjectData {
         id: 'dec-dining-table',
         assetId: 'dining-table',
         label: 'Dining Table',
-        position: { x: ft(-2.2), y: 0, z: ft(-7.5) },
-        rotationY: 0,
+        position: { x: ft(-3.8), y: 0, z: ft(-7.5) },
+        rotationY: Math.PI / 2,
         scale: 1.0,
         snapTarget: 'floor',
       },
@@ -702,6 +815,92 @@ export function createSampleProject(): ProjectData {
         scale: 1.0,
         snapTarget: 'floor',
       },
+
+      // Primary Bedroom 7' Closet Shelf & Clothes Rod
+      {
+        id: 'dec-closet-shelf',
+        assetId: 'storage-closet-shelf',
+        label: "Closet Shelf & Rod (7')",
+        position: { x: ft(14.5), y: ft(7), z: ft(2.1) },
+        rotationY: Math.PI,
+        scale: 1.0,
+        snapTarget: 'wall',
+        level: 'main',
+      },
+
+      // Exterior Main-Level Utilities (outside West wall)
+      {
+        id: 'dec-ext-ac',
+        assetId: 'util-ac-condenser',
+        label: 'Outdoor A/C Unit',
+        position: { x: ft(-23.2), y: 0, z: ft(-10.5) },
+        rotationY: -Math.PI / 2,
+        scale: 1.0,
+        snapTarget: 'floor',
+        level: 'main',
+      },
+      {
+        id: 'dec-ext-hose',
+        assetId: 'util-garden-hose',
+        label: 'Garden Hose & Reel',
+        position: { x: ft(-21.75), y: 0.68, z: ft(11.0) },
+        rotationY: -Math.PI / 2,
+        scale: 1.0,
+        snapTarget: 'wall',
+        level: 'main',
+      },
+
+      // Basement Mechanical & Laundry (room-bsmt-mech: x -21'..-9', z -15'..+3')
+      {
+        id: 'dec-bsmt-water-heater',
+        assetId: 'util-water-heater',
+        label: 'Hot Water Heater',
+        position: { x: ft(-19.2), y: 0, z: ft(-13.2) },
+        rotationY: 0,
+        scale: 1.0,
+        snapTarget: 'floor',
+        level: 'basement',
+      },
+      {
+        id: 'dec-bsmt-furnace',
+        assetId: 'util-furnace',
+        label: 'Furnace / Heater',
+        position: { x: ft(-15.0), y: 0, z: ft(-13.2) },
+        rotationY: 0,
+        scale: 1.0,
+        snapTarget: 'floor',
+        level: 'basement',
+      },
+      {
+        id: 'dec-bsmt-elec-panel',
+        assetId: 'util-electrical-panel',
+        label: 'Electrical Panel',
+        position: { x: ft(-20.43), y: 1.32, z: ft(-10.0) },
+        rotationY: Math.PI / 2,
+        scale: 1.0,
+        snapTarget: 'wall',
+        level: 'basement',
+      },
+      {
+        id: 'dec-bsmt-washer-dryer',
+        assetId: 'util-washer-dryer',
+        label: 'Washer & Dryer Pair',
+        position: { x: ft(-14.5), y: 0, z: ft(1.35) },
+        rotationY: Math.PI,
+        scale: 1.0,
+        snapTarget: 'floor',
+        level: 'basement',
+      },
+      {
+        id: 'dec-bsmt-utility-sink',
+        assetId: 'util-utility-sink',
+        label: 'Laundry / Utility Sink',
+        position: { x: ft(-19.0), y: 0, z: ft(1.65) },
+        rotationY: Math.PI,
+        scale: 1.0,
+        snapTarget: 'floor',
+        level: 'basement',
+      },
     ],
   };
 }
@@ -726,6 +925,7 @@ export function createBlankProject(): ProjectData {
     walls: [],
     openings: [],
     rooms: [],
+    stairs: [],
     landscape: {
       parcelBounds: {
         minX: ft(-36),

@@ -35,9 +35,10 @@ import type {
   MaterialTarget,
   PaintFinish,
   SnapTarget,
+  StairRailingMode,
   WallSide,
 } from '../types/project';
-import { polygonArea, wallLength } from '../utils/geometry';
+import { normalizeLevel, polygonArea, wallLength } from '../utils/geometry';
 import {
   LOT_SIZE_PRESETS,
   formatArea,
@@ -184,12 +185,14 @@ const NumberField: React.FC<NumberFieldProps> = ({
 export const ControlsPanel: React.FC = () => {
   const project = useProjectStore((s) => s.project);
   const viewMode = useProjectStore((s) => s.viewMode);
+  const activeLevel = useProjectStore((s) => s.activeLevel);
   const selection = useProjectStore((s) => s.selection);
   const activeTool = useProjectStore((s) => s.activeTool);
   const placingAssetId = useProjectStore((s) => s.placingAssetId);
   const activeWallSide = useProjectStore((s) => s.activeWallSide);
   const sidebarTab = useProjectStore((s) => s.sidebarTab);
 
+  const setActiveLevel = useProjectStore((s) => s.setActiveLevel);
   const setSidebarTab = useProjectStore((s) => s.setSidebarTab);
   const setActiveWallSide = useProjectStore((s) => s.setActiveWallSide);
   const setActiveTool = useProjectStore((s) => s.setActiveTool);
@@ -202,6 +205,8 @@ export const ControlsPanel: React.FC = () => {
   const deleteOpening = useProjectStore((s) => s.deleteOpening);
   const updateRoom = useProjectStore((s) => s.updateRoom);
   const deleteRoom = useProjectStore((s) => s.deleteRoom);
+  const updateStaircase = useProjectStore((s) => s.updateStaircase);
+  const deleteStaircase = useProjectStore((s) => s.deleteStaircase);
   const updateHardscape = useProjectStore((s) => s.updateHardscape);
   const deleteHardscape = useProjectStore((s) => s.deleteHardscape);
   const updateParcelBounds = useProjectStore((s) => s.updateParcelBounds);
@@ -228,6 +233,10 @@ export const ControlsPanel: React.FC = () => {
       : undefined;
   const selectedRoom =
     selection?.kind === 'room' ? project.rooms.find((r) => r.id === selection.id) : undefined;
+  const selectedStair =
+    selection?.kind === 'stair'
+      ? (project.stairs ?? []).find((st) => st.id === selection.id)
+      : undefined;
   const selectedHardscape =
     selection?.kind === 'hardscape'
       ? project.landscape.hardscapes.find((h) => h.id === selection.id)
@@ -239,7 +248,12 @@ export const ControlsPanel: React.FC = () => {
         ? project.landscape.foliage.find((f) => f.id === selection.id)
         : undefined;
 
-  const totalAreaSqM = project.rooms.reduce((sum, r) => sum + polygonArea(r.polygon), 0);
+  const mainAreaSqM = project.rooms
+    .filter((r) => normalizeLevel(r.level) === 'main')
+    .reduce((sum, r) => sum + polygonArea(r.polygon), 0);
+  const basementAreaSqM = project.rooms
+    .filter((r) => normalizeLevel(r.level) === 'basement')
+    .reduce((sum, r) => sum + polygonArea(r.polygon), 0);
   const parcelW = project.landscape.parcelBounds.maxX - project.landscape.parcelBounds.minX;
   const parcelD = project.landscape.parcelBounds.maxZ - project.landscape.parcelBounds.minZ;
 
@@ -313,7 +327,12 @@ export const ControlsPanel: React.FC = () => {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h2 className="text-sm font-semibold text-studio-text">Selected Wall</h2>
+                      <div className="flex items-center gap-1.5">
+                        <h2 className="text-sm font-semibold text-studio-text">Selected Wall</h2>
+                        <span className="rounded bg-studio-panel px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-studio-muted">
+                          {normalizeLevel(selectedWall.level) === 'basement' ? 'Basement' : 'Main'}
+                        </span>
+                      </div>
                       <p className="text-[11px] text-studio-muted">
                         {formatLength(len, project.units)} · {wallOpeningsCount}{' '}
                         {wallOpeningsCount === 1 ? 'opening' : 'openings'}
@@ -740,7 +759,12 @@ export const ControlsPanel: React.FC = () => {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h2 className="text-sm font-semibold text-studio-text">Selected Room</h2>
+                      <div className="flex items-center gap-1.5">
+                        <h2 className="text-sm font-semibold text-studio-text">Selected Room</h2>
+                        <span className="rounded bg-studio-panel px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-studio-muted">
+                          {normalizeLevel(selectedRoom.level) === 'basement' ? 'Basement' : 'Main'}
+                        </span>
+                      </div>
                       <p className="font-mono text-[11px] text-studio-muted">
                         {formatArea(polygonArea(selectedRoom.polygon), project.units)}
                       </p>
@@ -773,6 +797,191 @@ export const ControlsPanel: React.FC = () => {
                     onSelectPreset={(id) => applyPresetMaterial(target, id)}
                     onCustomChange={(patch) => applyCustomColorOrFinish(target, patch)}
                   />
+                </div>
+              );
+            })()}
+
+            {/* Selected Staircase */}
+            {selectedStair && (() => {
+              const deg = Math.round(((selectedStair.rotationY * 180) / Math.PI) % 360);
+              const normDeg = deg < 0 ? deg + 360 : deg;
+              return (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <h2 className="text-sm font-semibold text-studio-text">Basement Stairs</h2>
+                        <span className="rounded bg-studio-panel px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-studio-muted">
+                          Both Levels
+                        </span>
+                      </div>
+                      <p className="font-mono text-[11px] text-studio-muted">
+                        {formatLength(selectedStair.width, project.units)} ×{' '}
+                        {formatLength(selectedStair.length, project.units)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      title="Delete Staircase"
+                      onClick={() => deleteStaircase(selectedStair.id)}
+                      className="rounded-md border border-red-500/30 bg-red-500/10 p-1.5 text-red-400 hover:bg-red-500/20"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 rounded-lg border border-studio-border bg-studio-card p-3">
+                    <NumberField
+                      label="Width"
+                      unitLabel={unitLabel}
+                      step={0.25}
+                      min={2.3}
+                      max={7.8}
+                      value={toDisplayValue(selectedStair.width, project.units)}
+                      onChange={(v) =>
+                        updateStaircase(selectedStair.id, {
+                          width: fromDisplayValue(v, project.units),
+                        })
+                      }
+                    />
+                    <NumberField
+                      label="Run Len"
+                      unitLabel={unitLabel}
+                      step={0.5}
+                      min={6.5}
+                      max={18}
+                      value={toDisplayValue(selectedStair.length, project.units)}
+                      onChange={(v) =>
+                        updateStaircase(selectedStair.id, {
+                          length: fromDisplayValue(v, project.units),
+                        })
+                      }
+                    />
+                    <NumberField
+                      label="Pos X"
+                      unitLabel={unitLabel}
+                      value={toDisplayValue(selectedStair.position.x, project.units)}
+                      onChange={(v) =>
+                        updateStaircase(selectedStair.id, {
+                          position: {
+                            ...selectedStair.position,
+                            x: fromDisplayValue(v, project.units),
+                          },
+                        })
+                      }
+                    />
+                    <NumberField
+                      label="Pos Z"
+                      unitLabel={unitLabel}
+                      value={toDisplayValue(selectedStair.position.z, project.units)}
+                      onChange={(v) =>
+                        updateStaircase(selectedStair.id, {
+                          position: {
+                            ...selectedStair.position,
+                            z: fromDisplayValue(v, project.units),
+                          },
+                        })
+                      }
+                    />
+                  </div>
+
+                  <div className="space-y-2 rounded-lg border border-studio-border bg-studio-card p-3">
+                    <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-studio-muted">
+                      <span>Rotation</span>
+                      <span className="font-mono text-studio-text">{normDeg}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={360}
+                      step={15}
+                      value={normDeg}
+                      onChange={(e) =>
+                        updateStaircase(
+                          selectedStair.id,
+                          { rotationY: (parseFloat(e.target.value) * Math.PI) / 180 },
+                          false,
+                        )
+                      }
+                      className="studio-range w-full"
+                    />
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateStaircase(selectedStair.id, {
+                            rotationY: selectedStair.rotationY + Math.PI / 2,
+                          })
+                        }
+                        className="flex items-center justify-center gap-1 rounded bg-studio-panel py-1 text-[11px] text-studio-text hover:bg-studio-hover"
+                      >
+                        <RotateCw className="h-3 w-3" /> +90°
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateStaircase(selectedStair.id, {
+                            rotationY: selectedStair.rotationY + Math.PI,
+                          })
+                        }
+                        className="flex items-center justify-center gap-1 rounded bg-studio-panel py-1 text-[11px] text-studio-text hover:bg-studio-hover"
+                      >
+                        <RotateCw className="h-3 w-3" /> Flip 180°
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5 rounded-lg border border-studio-border bg-studio-card p-3">
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-medium uppercase tracking-wider text-studio-muted">
+                        Side Railings
+                      </span>
+                      <div className="grid grid-cols-4 gap-1">
+                        {(['both', 'left', 'right', 'none'] as StairRailingMode[]).map((mode) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => updateStaircase(selectedStair.id, { railings: mode })}
+                            className={`rounded py-1 text-[10px] font-medium capitalize ${
+                              selectedStair.railings === mode
+                                ? 'bg-blueprint-500 text-white'
+                                : 'bg-studio-panel text-studio-muted hover:text-studio-text'
+                            }`}
+                          >
+                            {mode}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <label className="flex cursor-pointer items-center justify-between py-0.5 text-xs text-studio-text">
+                      <span>Main-Floor Guardrail</span>
+                      <input
+                        type="checkbox"
+                        checked={selectedStair.topGuardrail}
+                        onChange={(e) =>
+                          updateStaircase(selectedStair.id, { topGuardrail: e.target.checked })
+                        }
+                        className="h-4 w-4 accent-[#0ea5e9]"
+                      />
+                    </label>
+
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <input
+                        type="color"
+                        value={selectedStair.colorOverride ?? '#a47e58'}
+                        onChange={(e) =>
+                          updateStaircase(
+                            selectedStair.id,
+                            { colorOverride: e.target.value },
+                            false,
+                          )
+                        }
+                        className="h-6 w-8 cursor-pointer rounded border border-studio-border bg-transparent p-0"
+                      />
+                      <span className="text-[11px] text-studio-muted">Tread Wood Accent</span>
+                    </div>
+                  </div>
                 </div>
               );
             })()}
@@ -834,9 +1043,16 @@ export const ControlsPanel: React.FC = () => {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h2 className="text-sm font-semibold text-studio-text">
-                        {selectedItem.label ?? meta?.name ?? 'Placed Item'}
-                      </h2>
+                      <div className="flex items-center gap-1.5">
+                        <h2 className="text-sm font-semibold text-studio-text">
+                          {selectedItem.label ?? meta?.name ?? 'Placed Item'}
+                        </h2>
+                        {kind === 'decor' && (
+                          <span className="rounded bg-studio-panel px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-studio-muted">
+                            {normalizeLevel(selectedItem.level) === 'basement' ? 'Basement' : 'Main'}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[11px] text-studio-muted">
                         {meta?.description ?? 'Catalog primitive'}
                       </p>
@@ -996,12 +1212,13 @@ export const ControlsPanel: React.FC = () => {
                                 st === 'floor'
                                   ? 0
                                   : st === 'wall'
-                                    ? 1.38
+                                    ? (meta?.defaultElevationY ?? 1.38)
                                     : (findSurfaceElevationAt(
                                         selectedItem.position.x,
                                         selectedItem.position.z,
                                         project.decor,
                                         selectedItem.id,
+                                        selectedItem.level,
                                       ) ?? 0.91);
                               updatePlacedItem(kind, selectedItem.id, {
                                 snapTarget: st,
@@ -1046,14 +1263,49 @@ export const ControlsPanel: React.FC = () => {
             {!selection && (
               <div className="space-y-3">
                 <div className="rounded-lg border border-studio-border bg-studio-card p-3">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-studio-muted">
-                    Plan Summary
-                  </h2>
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-studio-muted">
+                      Plan Summary
+                    </h2>
+                    <span className="rounded bg-blueprint-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-blueprint-400">
+                      {activeLevel === 'basement' ? 'Basement' : 'Main Floor'}
+                    </span>
+                  </div>
+
+                  {/* Active Level Switcher & Quick Stair Button */}
+                  <div className="mt-2.5 grid grid-cols-2 gap-1 rounded-md border border-studio-border bg-studio-panel p-0.5">
+                    {(
+                      [
+                        { id: 'main', label: 'Main Floor' },
+                        { id: 'basement', label: 'Basement' },
+                      ] as const
+                    ).map((lvl) => (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() => setActiveLevel(lvl.id)}
+                        className={`rounded py-1 text-[11px] font-semibold transition-colors ${
+                          activeLevel === lvl.id
+                            ? 'bg-blueprint-500 text-white'
+                            : 'text-studio-muted hover:text-studio-text'
+                        }`}
+                      >
+                        {lvl.label}
+                      </button>
+                    ))}
+                  </div>
+
                   <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
                     <div className="rounded-md bg-studio-panel p-2">
-                      <div className="text-[10px] text-studio-muted">Interior Area</div>
+                      <div className="text-[10px] text-studio-muted">Main Area</div>
                       <div className="mt-0.5 font-mono text-sm font-semibold text-studio-text">
-                        {formatArea(totalAreaSqM, project.units)}
+                        {formatArea(mainAreaSqM, project.units)}
+                      </div>
+                    </div>
+                    <div className="rounded-md bg-studio-panel p-2">
+                      <div className="text-[10px] text-studio-muted">Basement Area</div>
+                      <div className="mt-0.5 font-mono text-sm font-semibold text-studio-text">
+                        {formatArea(basementAreaSqM, project.units)}
                       </div>
                     </div>
                     <div className="rounded-md bg-studio-panel p-2">
@@ -1063,18 +1315,30 @@ export const ControlsPanel: React.FC = () => {
                       </div>
                     </div>
                     <div className="rounded-md bg-studio-panel p-2">
-                      <div className="text-[10px] text-studio-muted">Rooms</div>
+                      <div className="text-[10px] text-studio-muted">Stairs / Decor</div>
                       <div className="mt-0.5 font-mono text-sm font-semibold text-studio-text">
-                        {project.rooms.length}
-                      </div>
-                    </div>
-                    <div className="rounded-md bg-studio-panel p-2">
-                      <div className="text-[10px] text-studio-muted">Decor / Foliage</div>
-                      <div className="mt-0.5 font-mono text-sm font-semibold text-studio-text">
-                        {project.decor.length} / {project.landscape.foliage.length}
+                        {(project.stairs ?? []).length} / {project.decor.length}
                       </div>
                     </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (viewMode === '3d' || viewMode === 'walkthrough') {
+                        showToast('Switch to 2D or Split View to place stairs', 'info');
+                      } else {
+                        setActiveTool('stair');
+                      }
+                    }}
+                    className={`mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-md border py-1.5 text-xs font-semibold transition-colors ${
+                      activeTool === 'stair'
+                        ? 'border-blueprint-500 bg-blueprint-500 text-white'
+                        : 'border-blueprint-500/40 bg-blueprint-500/10 text-blueprint-400 hover:bg-blueprint-500/20'
+                    }`}
+                  >
+                    Place Basement Stairs
+                  </button>
                 </div>
 
                 {/* Display & Drafting toggles */}
@@ -1132,8 +1396,8 @@ export const ControlsPanel: React.FC = () => {
                 </div>
 
                 <p className="rounded-lg border border-dashed border-studio-border px-3 py-2.5 text-[11px] leading-relaxed text-studio-muted">
-                  Click any wall, door, window, room, patio, or furniture piece in 2D or 3D to
-                  inspect dimensions and swap paint colors or surface finishes.
+                  Click any wall, door, window, room, stair, patio, or furniture piece in 2D or 3D
+                  to inspect dimensions and swap paint colors or surface finishes.
                 </p>
               </div>
             )}
@@ -1183,6 +1447,7 @@ export const ControlsPanel: React.FC = () => {
                     { id: 'bath', label: 'Bath' },
                     { id: 'storage', label: 'Storage' },
                     { id: 'workshop', label: 'Shop & Garage' },
+                    { id: 'utility', label: 'Utilities' },
                   ] as const
                 ).map((cat) => {
                   const active = decorGroup === cat.id;

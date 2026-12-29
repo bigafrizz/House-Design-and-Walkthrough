@@ -11,13 +11,21 @@ import {
 } from '../src/data/catalog';
 import { createBlankProject, createSampleProject } from '../src/data/samplePlan';
 import {
+  BASEMENT_FLOOR_Y,
+  BASEMENT_WALL_HEIGHT,
   clampOpeningToWall,
   computeWallJoinAdjustments,
+  fitHoleInsidePolygon,
+  getLevelElevation,
+  getStairFootprintPolygon,
   getWallCursorSide,
+  insetPolygon,
+  normalizeLevel,
   pointInPolygon,
   polygonArea,
   polygonCentroid,
   resolveWalkthroughCollision,
+  resolveWalkthroughFloorY,
   splitWallSegments,
   wallAngle,
   wallLength,
@@ -243,6 +251,107 @@ describe('geometry', () => {
     assert.equal(getWallCursorSide({ x: -1, z: 0 }, vert), 'in');
     assert.equal(getWallCursorSide({ x: 1, z: 0 }, vert), 'out');
   });
+
+  it('isolates wall join adjustments between main and basement levels', () => {
+    assert.equal(BASEMENT_FLOOR_Y, -2.7432);
+    assert.equal(BASEMENT_WALL_HEIGHT, 2.6032);
+    assert.equal(normalizeLevel(undefined), 'main');
+    assert.equal(normalizeLevel('main'), 'main');
+    assert.equal(normalizeLevel('basement'), 'basement');
+    assert.equal(getLevelElevation(undefined), 0);
+    assert.equal(getLevelElevation('basement'), BASEMENT_FLOOR_Y);
+
+    const makeWall = (
+      id: string,
+      start: { x: number; z: number },
+      end: { x: number; z: number },
+      level: 'main' | 'basement',
+    ) => ({
+      id,
+      start,
+      end,
+      thickness: 0.2,
+      height: level === 'basement' ? BASEMENT_WALL_HEIGHT : 2.7432,
+      interiorPaintId: 'paint-alabaster',
+      exteriorPaintId: 'paint-swiss-coffee',
+      trimId: 'paint-crisp-white',
+      level,
+    });
+
+    // Coincident corner across different levels should NOT adjust each other
+    const adjCross = computeWallJoinAdjustments([
+      makeWall('m1', { x: 0, z: 0 }, { x: 4, z: 0 }, 'main'),
+      makeWall('b1', { x: 0, z: 0 }, { x: 0, z: 4 }, 'basement'),
+    ]);
+    assert.ok(Math.abs(adjCross.m1.extendStart) < 1e-9);
+    assert.ok(Math.abs(adjCross.b1.extendStart) < 1e-9);
+
+    // Same-level corner SHOULD adjust cleanly
+    const adjSame = computeWallJoinAdjustments([
+      makeWall('b1', { x: 0, z: 0 }, { x: 4, z: 0 }, 'basement'),
+      makeWall('b2', { x: 0, z: 0 }, { x: 0, z: 4 }, 'basement'),
+    ]);
+    assert.ok(adjSame.b1.extendStart > 0 || adjSame.b2.extendStart !== 0);
+  });
+
+  it('computes stair footprints, inset cutouts, and walkthrough floor transitions', () => {
+    const stair = {
+      id: 'st-test',
+      position: { x: 0, z: 0 },
+      width: 1.0,
+      length: 3.0,
+      rotationY: 0,
+      railings: 'both' as const,
+      topGuardrail: true,
+    };
+
+    const footprint = getStairFootprintPolygon(stair);
+    assert.equal(footprint.length, 4);
+    assert.ok(Math.abs(polygonArea(footprint) - 3.0) < 1e-5);
+
+    const roomOuter = [
+      { x: -3, z: -3 },
+      { x: 3, z: -3 },
+      { x: 3, z: 3 },
+      { x: -3, z: 3 },
+    ];
+    const inset = insetPolygon(roomOuter, 0.25);
+    assert.ok(Math.abs(polygonArea(inset) - 5.5 * 5.5) < 1e-4);
+    assert.ok(fitHoleInsidePolygon(footprint, roomOuter) !== null);
+
+    // Smaller than the hole even after the maximum 0.2m progressive inset
+    const tightOuter = [
+      { x: -0.25, z: -1.0 },
+      { x: 0.25, z: -1.0 },
+      { x: 0.25, z: 1.0 },
+      { x: -0.25, z: 1.0 },
+    ];
+    assert.equal(fitHoleInsidePolygon(footprint, tightOuter), null);
+
+    // Descending from top entry (-L/2 = -1.5) -> midpoint (0) -> bottom (+L/2 = +1.5)
+    const atTop = resolveWalkthroughFloorY(0, -1.5, 0, [stair]);
+    assert.equal(atTop.onStairId, 'st-test');
+    assert.ok(Math.abs(atTop.floorY - 0) < 1e-5);
+
+    // Walking straight into the bottom opening from main floor (y = 0) must NOT drop through
+    const atDeepFromMain = resolveWalkthroughFloorY(0, 1.4, 0, [stair]);
+    assert.equal(atDeepFromMain.onStairId, null);
+    assert.equal(atDeepFromMain.floorY, 0);
+
+    // Smooth descent along the stairs
+    const mid = resolveWalkthroughFloorY(0, 0, -0.9, [stair]);
+    assert.equal(mid.onStairId, 'st-test');
+    assert.ok(Math.abs(mid.floorY - BASEMENT_FLOOR_Y * 0.5) < 1e-5);
+
+    const bottom = resolveWalkthroughFloorY(0, 1.5, BASEMENT_FLOOR_Y * 0.85, [stair]);
+    assert.equal(bottom.onStairId, 'st-test');
+    assert.ok(Math.abs(bottom.floorY - BASEMENT_FLOOR_Y) < 1e-5);
+
+    // Leaving stair on basement side stays on basement floor
+    const inBasement = resolveWalkthroughFloorY(0, 3.0, BASEMENT_FLOOR_Y, [stair]);
+    assert.equal(inBasement.onStairId, null);
+    assert.equal(inBasement.floorY, BASEMENT_FLOOR_Y);
+  });
 });
 
 describe('samplePlan and projectIO', () => {
@@ -375,29 +484,91 @@ describe('samplePlan and projectIO', () => {
     assert.ok(HARDSCAPE_PRESETS.some((p) => p.id === 'hardscape-mulch'));
   });
 
-  it('generates a fully valid sample project with clockwise exterior walls', () => {
+  it("includes 7' closet shelf & rod and utility/mechanical items with level-filtered surface snapping", () => {
+    const shelfMeta = getAssetMeta('storage-closet-shelf');
+    assert.ok(shelfMeta, 'Missing storage-closet-shelf');
+    assert.equal(shelfMeta.roomGroup, 'storage');
+    assert.equal(shelfMeta.defaultSnapTarget, 'wall');
+    assert.ok(Math.abs((shelfMeta.defaultElevationY ?? 0) - ft(7)) < 1e-4);
+
+    const utilityIds = [
+      'util-water-heater',
+      'util-washer-dryer',
+      'util-washer-dryer-stack',
+      'util-furnace',
+      'util-ac-condenser',
+      'util-garden-hose',
+      'util-utility-sink',
+      'util-electrical-panel',
+    ];
+    for (const id of utilityIds) {
+      assert.ok(DECOR_CATALOG.some((i) => i.id === id), `Missing utility ${id}`);
+      const meta = getAssetMeta(id);
+      assert.ok(meta, `getAssetMeta failed for ${id}`);
+      assert.equal(meta.roomGroup, 'utility', `${id} should have roomGroup 'utility'`);
+    }
+
+    const levelItems = [
+      {
+        id: 'wd-bsmt',
+        assetId: 'util-washer-dryer',
+        position: { x: 2, y: 0, z: 2 },
+        rotationY: 0,
+        scale: 1,
+        snapTarget: 'floor' as const,
+        level: 'basement' as const,
+      },
+    ];
+    assert.equal(findSurfaceElevationAt(2, 2, levelItems, undefined, 'basement'), 0.98);
+    assert.equal(findSurfaceElevationAt(2, 2, levelItems, undefined, 'main'), null);
+  });
+
+  it('generates a fully valid sample project with clockwise walls and partial basement', () => {
     const project = createSampleProject();
     const valid = validateAndNormalizeProject(JSON.parse(JSON.stringify(project)));
     assert.equal(valid.ok, true);
 
-    // Check total interior area === 42' x 30' = 1,260 sq ft
-    const totalSqM = project.rooms.reduce((acc, r) => acc + polygonArea(r.polygon), 0);
-    const totalSqFt = totalSqM * 10.7639104167;
-    assert.ok(Math.abs(totalSqFt - 1260) < 2, `Expected ~1260 sq ft, got ${totalSqFt.toFixed(1)}`);
+    // Check Main Floor interior area === 42' x 30' = 1,260 sq ft
+    const mainRooms = project.rooms.filter((r) => normalizeLevel(r.level) === 'main');
+    const mainSqM = mainRooms.reduce((acc, r) => acc + polygonArea(r.polygon), 0);
+    const mainSqFt = mainSqM * 10.7639104167;
+    assert.ok(Math.abs(mainSqFt - 1260) < 2, `Expected ~1260 main sq ft, got ${mainSqFt.toFixed(1)}`);
 
-    // Verify all 4 exterior walls wind clockwise so local +Z points inward toward origin (0, 0)
+    // Check partial Basement area === 25' x 18' = 450 sq ft (strictly smaller than main floor)
+    const basementRooms = project.rooms.filter((r) => normalizeLevel(r.level) === 'basement');
+    const bsmtSqM = basementRooms.reduce((acc, r) => acc + polygonArea(r.polygon), 0);
+    const bsmtSqFt = bsmtSqM * 10.7639104167;
+    assert.ok(Math.abs(bsmtSqFt - 450) < 2, `Expected ~450 basement sq ft, got ${bsmtSqFt.toFixed(1)}`);
+    assert.ok(bsmtSqFt < mainSqFt, 'Basement should be partial, not full exterior footprint');
+
+    // Verify all 4 main exterior walls wind clockwise so local +Z points inward toward (0, 0)
     const exteriorIds = ['wall-north', 'wall-east', 'wall-south', 'wall-west'];
     for (const id of exteriorIds) {
       const w = project.walls.find((x) => x.id === id);
       assert.ok(w, `Missing exterior wall ${id}`);
       const theta = wallAngle(w);
-      // Local +Z rotated by theta around +Y -> (sin(theta), cos(theta))
       const inX = Math.sin(theta);
       const inZ = Math.cos(theta);
       const midX = (w.start.x + w.end.x) * 0.5;
       const midZ = (w.start.z + w.end.z) * 0.5;
       const toCenterDot = inX * -midX + inZ * -midZ;
       assert.ok(toCenterDot > 0, `Wall ${id} local +Z should face inward (dot=${toCenterDot})`);
+    }
+
+    // Verify all 4 basement perimeter walls wind clockwise around (-8.5', -6')
+    const bsmtCenterX = ft(-8.5);
+    const bsmtCenterZ = ft(-6);
+    for (const id of ['bwall-north', 'bwall-east', 'bwall-south', 'bwall-west']) {
+      const w = project.walls.find((x) => x.id === id);
+      assert.ok(w, `Missing basement wall ${id}`);
+      assert.equal(w.level, 'basement');
+      const theta = wallAngle(w);
+      const inX = Math.sin(theta);
+      const inZ = Math.cos(theta);
+      const midX = (w.start.x + w.end.x) * 0.5;
+      const midZ = (w.start.z + w.end.z) * 0.5;
+      const toCenterDot = inX * (bsmtCenterX - midX) + inZ * (bsmtCenterZ - midZ);
+      assert.ok(toCenterDot > 0, `Basement wall ${id} local +Z should face inward (dot=${toCenterDot})`);
     }
 
     // Verify every opening fits inside its parent wall without overlapping another opening
@@ -422,6 +593,16 @@ describe('samplePlan and projectIO', () => {
       assert.ok(BUILTIN_MATERIALS[wall.trimId]);
     }
 
+    // Verify staircase count and floor cutout fits cleanly inside Kitchen & Dining
+    assert.equal(project.stairs?.length, 1);
+    const kitchenRoom = project.rooms.find((r) => r.id === 'room-kitchen-dining');
+    assert.ok(kitchenRoom, 'Missing room-kitchen-dining');
+    const stair = project.stairs![0];
+    assert.ok(
+      fitHoleInsidePolygon(getStairFootprintPolygon(stair), kitchenRoom.polygon) !== null,
+      'Basement stair cutout should fit cleanly inside room-kitchen-dining',
+    );
+
     // Verify all rooms, hardscapes, decor, and foliage resolve cleanly
     for (const room of project.rooms) {
       assert.ok(polygonArea(room.polygon) > 2, `Room ${room.name} too small`);
@@ -438,16 +619,48 @@ describe('samplePlan and projectIO', () => {
         `Item ${item.id} lies outside parcel bounds`,
       );
     }
-    // Verify interior decor lies strictly inside the house footprint (-21'..+21', -15'..+15')
+
+    // Verify interior main decor lies inside house, basement decor inside basement, and exterior utilities outside house
+    const exteriorUtilityIds = new Set(['dec-ext-ac', 'dec-ext-hose']);
     for (const item of project.decor) {
-      assert.ok(
-        item.position.x > ft(-21) &&
-          item.position.x < ft(21) &&
-          item.position.z > ft(-15) &&
-          item.position.z < ft(15),
-        `Decor ${item.id} outside house footprint`,
-      );
+      if (normalizeLevel(item.level) === 'basement') {
+        assert.ok(
+          item.position.x > ft(-21) &&
+            item.position.x < ft(4) &&
+            item.position.z > ft(-15) &&
+            item.position.z < ft(3),
+          `Basement decor ${item.id} outside basement footprint`,
+        );
+      } else if (exteriorUtilityIds.has(item.id)) {
+        const outsideHouse =
+          item.position.x < ft(-21) ||
+          item.position.x > ft(21) ||
+          item.position.z < ft(-15) ||
+          item.position.z > ft(15);
+        assert.ok(outsideHouse, `Exterior utility ${item.id} should sit outside main house walls`);
+      } else {
+        assert.ok(
+          item.position.x > ft(-21) &&
+            item.position.x < ft(21) &&
+            item.position.z > ft(-15) &&
+            item.position.z < ft(15),
+          `Decor ${item.id} outside house footprint`,
+        );
+      }
     }
+
+    // Verify 7' closet shelf & rod mounts inside Primary Bedroom
+    const primaryBed = project.rooms.find((r) => r.id === 'room-primary-bed');
+    assert.ok(primaryBed, 'Missing room-primary-bed');
+    const closetShelf = project.decor.find((d) => d.id === 'dec-closet-shelf');
+    assert.ok(closetShelf, 'Missing dec-closet-shelf');
+    assert.equal(closetShelf.snapTarget, 'wall');
+    assert.ok(Math.abs(closetShelf.position.y - ft(7)) < 1e-4, 'Closet shelf should mount at 7 ft');
+    assert.equal(
+      pointInPolygon({ x: closetShelf.position.x, z: closetShelf.position.z }, primaryBed.polygon),
+      true,
+      'Closet shelf should sit inside room-primary-bed',
+    );
 
     // Verify furnished bathroom fixtures sit strictly inside room-bathroom
     const bathRoom = project.rooms.find((r) => r.id === 'room-bathroom');
@@ -463,8 +676,6 @@ describe('samplePlan and projectIO', () => {
     }
 
     // Verify furnished kitchen cabinets/appliances sit inside room-kitchen-dining at proper elevations
-    const kitchenRoom = project.rooms.find((r) => r.id === 'room-kitchen-dining');
-    assert.ok(kitchenRoom, 'Missing room-kitchen-dining');
     const kitchenItemIds = [
       'dec-kitchen-island',
       'dec-kitchen-sink',
@@ -494,7 +705,7 @@ describe('samplePlan and projectIO', () => {
     }
   });
 
-  it('rejects malformed JSON and filters orphaned openings', () => {
+  it('rejects malformed JSON, validates stairs, defaults legacy stairs, and filters orphaned openings', () => {
     assert.equal(validateAndNormalizeProject(null).ok, false);
     assert.equal(validateAndNormalizeProject({ schemaVersion: 99 }).ok, false);
 
@@ -515,10 +726,26 @@ describe('samplePlan and projectIO', () => {
         res.data.openings.some((o) => o.id === 'orphan'),
         false,
       );
+      assert.equal(res.data.stairs?.length, 1);
+      assert.equal(res.data.stairs?.[0].id, 'stair-basement');
     }
+
+    // Legacy project JSON without stairs field defaults to []
+    const legacy: Record<string, unknown> = { ...createSampleProject() };
+    delete legacy.stairs;
+    const legacyRes = validateAndNormalizeProject(legacy);
+    assert.equal(legacyRes.ok, true);
+    if (legacyRes.ok) {
+      assert.deepEqual(legacyRes.data.stairs, []);
+    }
+
+    // Corrupted stairs array rejected
+    const badStairs = { ...createSampleProject(), stairs: [{ id: 'bad', width: -1 }] };
+    assert.equal(validateAndNormalizeProject(badStairs).ok, false);
 
     const blank = createBlankProject();
     assert.equal(validateAndNormalizeProject(blank).ok, true);
     assert.equal(blank.walls.length, 0);
+    assert.deepEqual(blank.stairs, []);
   });
 });

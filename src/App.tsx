@@ -18,6 +18,7 @@ export const App: React.FC = () => {
   const togglePlacingDoorHinge = useProjectStore((s) => s.togglePlacingDoorHinge);
   const updateOpening = useProjectStore((s) => s.updateOpening);
   const updatePlacedItem = useProjectStore((s) => s.updatePlacedItem);
+  const updateStaircase = useProjectStore((s) => s.updateStaircase);
 
   const [sidebarOpen, setSidebarOpen] = useState(
     () => typeof window === 'undefined' || window.innerWidth >= 768,
@@ -66,12 +67,19 @@ export const App: React.FC = () => {
         const state = useProjectStore.getState();
         if (state.activeTool === 'door') {
           togglePlacingDoorHinge();
+        } else if (state.activeTool === 'stair') {
+          rotatePlacingAsset(Math.PI / 2);
         } else if (state.activeTool === 'place-decor' || state.activeTool === 'place-foliage') {
           rotatePlacingAsset(Math.PI / 4);
         } else if (state.selection?.kind === 'opening') {
           const op = state.project.openings.find((o) => o.id === state.selection?.id);
           if (op && op.type === 'door') {
             updateOpening(op.id, { swing: op.swing === 'right' ? 'left' : 'right' });
+          }
+        } else if (state.selection?.kind === 'stair') {
+          const st = (state.project.stairs ?? []).find((s) => s.id === state.selection?.id);
+          if (st) {
+            updateStaircase(st.id, { rotationY: (st.rotationY + Math.PI / 2) % (Math.PI * 2) });
           }
         } else if (state.selection?.kind === 'decor' || state.selection?.kind === 'foliage') {
           const list =
@@ -100,6 +108,7 @@ export const App: React.FC = () => {
     undo,
     updateOpening,
     updatePlacedItem,
+    updateStaircase,
   ]);
 
   return (

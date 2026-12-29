@@ -1,4 +1,17 @@
-import type { DoorSwingSide, Opening, Point2D, Wall } from '../types/project';
+import type { DoorSwingSide, FloorLevel, Opening, Point2D, Staircase, Wall } from '../types/project';
+
+/** Vertical elevation of finished basement floor relative to main floor y = 0 (-9' 0") */
+export const BASEMENT_FLOOR_Y = -2.7432;
+/** Clear basement wall height (8' 6" — meets underside of main floor slab at -0.14m flush) */
+export const BASEMENT_WALL_HEIGHT = 2.6032;
+
+export function normalizeLevel(level?: FloorLevel): FloorLevel {
+  return level === 'basement' ? 'basement' : 'main';
+}
+
+export function getLevelElevation(level?: FloorLevel): number {
+  return level === 'basement' ? BASEMENT_FLOOR_Y : 0;
+}
 
 export interface WallRectSegment {
   uStart: number;
@@ -324,6 +337,7 @@ export function computeWallJoinAdjustments(
       for (let j = 0; j < walls.length; j++) {
         if (i === j) continue;
         const b = walls[j];
+        if (normalizeLevel(a.level) !== normalizeLevel(b.level)) continue;
         const lenB = wallLength(b);
         if (lenB < 0.05) continue;
         const dirBx = (b.end.x - b.start.x) / lenB;
@@ -440,4 +454,223 @@ export function resolveWalkthroughCollision(
   }
 
   return { x, z };
+}
+
+/** Converts staircase local (lx, lz) into world (x, z) matching Three.js rotation.y */
+export function stairLocalToWorld(
+  stair: Pick<Staircase, 'position' | 'rotationY'>,
+  lx: number,
+  lz: number,
+): Point2D {
+  const cos = Math.cos(stair.rotationY);
+  const sin = Math.sin(stair.rotationY);
+  return {
+    x: stair.position.x + lx * cos + lz * sin,
+    z: stair.position.z - lx * sin + lz * cos,
+  };
+}
+
+/** Converts world (wx, wz) into staircase local (lx, lz) matching Three.js rotation.y */
+export function worldToStairLocal(
+  stair: Pick<Staircase, 'position' | 'rotationY'>,
+  wx: number,
+  wz: number,
+): { lx: number; lz: number } {
+  const dx = wx - stair.position.x;
+  const dz = wz - stair.position.z;
+  const cos = Math.cos(stair.rotationY);
+  const sin = Math.sin(stair.rotationY);
+  return {
+    lx: dx * cos - dz * sin,
+    lz: dx * sin + dz * cos,
+  };
+}
+
+/** Returns the 4 world-space corners of a staircase opening footprint */
+export function getStairFootprintPolygon(
+  stair: Pick<Staircase, 'position' | 'width' | 'length' | 'rotationY'>,
+  inset = 0,
+): Point2D[] {
+  const hw = Math.max(0.1, stair.width * 0.5 - inset);
+  const hl = Math.max(0.1, stair.length * 0.5 - inset);
+  return [
+    stairLocalToWorld(stair, -hw, -hl),
+    stairLocalToWorld(stair, hw, -hl),
+    stairLocalToWorld(stair, hw, hl),
+    stairLocalToWorld(stair, -hw, hl),
+  ];
+}
+
+function orient2D(a: Point2D, b: Point2D, c: Point2D): number {
+  return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+}
+
+/** Strict/proper segment intersection test (including touching endpoints) */
+export function segmentsIntersect(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D): boolean {
+  const o1 = orient2D(a1, a2, b1);
+  const o2 = orient2D(a1, a2, b2);
+  const o3 = orient2D(b1, b2, a1);
+  const o4 = orient2D(b1, b2, a2);
+  const eps = 1e-7;
+
+  if ((o1 > eps && o2 < -eps || o1 < -eps && o2 > eps) && (o3 > eps && o4 < -eps || o3 < -eps && o4 > eps)) {
+    return true;
+  }
+  if (Math.abs(o1) <= eps && projectPointOnSegment(b1, a1, a2).dist <= eps) return true;
+  if (Math.abs(o2) <= eps && projectPointOnSegment(b2, a1, a2).dist <= eps) return true;
+  if (Math.abs(o3) <= eps && projectPointOnSegment(a1, b1, b2).dist <= eps) return true;
+  if (Math.abs(o4) <= eps && projectPointOnSegment(a2, b1, b2).dist <= eps) return true;
+  return false;
+}
+
+/** True if inner lies strictly inside outer with at least `margin` edge clearance */
+export function polygonStrictlyInside(
+  inner: Point2D[],
+  outer: Point2D[],
+  margin = 0.015,
+): boolean {
+  if (inner.length < 3 || outer.length < 3) return false;
+  for (const p of inner) {
+    if (!pointInPolygon(p, outer)) return false;
+    for (let j = 0; j < outer.length; j++) {
+      if (pointToSegmentDistance(p, outer[j], outer[(j + 1) % outer.length]) < margin) {
+        return false;
+      }
+    }
+  }
+  for (let i = 0; i < inner.length; i++) {
+    const a1 = inner[i];
+    const a2 = inner[(i + 1) % inner.length];
+    for (let j = 0; j < outer.length; j++) {
+      if (segmentsIntersect(a1, a2, outer[j], outer[(j + 1) % outer.length])) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/** True if two polygons neither overlap nor come closer than `margin` */
+export function polygonsDisjoint(a: Point2D[], b: Point2D[], margin = 0.01): boolean {
+  if (a.length < 3 || b.length < 3) return true;
+  for (const p of a) {
+    if (pointInPolygon(p, b)) return false;
+    for (let j = 0; j < b.length; j++) {
+      if (pointToSegmentDistance(p, b[j], b[(j + 1) % b.length]) < margin) return false;
+    }
+  }
+  for (const p of b) {
+    if (pointInPolygon(p, a)) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (pointToSegmentDistance(p, a[i], a[(i + 1) % a.length]) < margin) return false;
+    }
+  }
+  for (let i = 0; i < a.length; i++) {
+    for (let j = 0; j < b.length; j++) {
+      if (segmentsIntersect(a[i], a[(i + 1) % a.length], b[j], b[(j + 1) % b.length])) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/** Offsets a simple polygon inward by `inset` meters; returns original if degenerate */
+export function insetPolygon(polygon: Point2D[], inset: number): Point2D[] {
+  const n = polygon.length;
+  if (n < 3 || inset <= 0) return polygon;
+  const origSigned = polygonSignedArea(polygon);
+  if (Math.abs(origSigned) < 0.05) return polygon;
+  const sign = origSigned >= 0 ? 1 : -1;
+
+  const edges = polygon.map((a, i) => {
+    const b = polygon[(i + 1) % n];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const ux = dx / len;
+    const uz = dz / len;
+    const nx = sign * -uz;
+    const nz = sign * ux;
+    return { p: { x: a.x + nx * inset, z: a.z + nz * inset }, ux, uz, nx, nz };
+  });
+
+  const out: Point2D[] = [];
+  for (let i = 0; i < n; i++) {
+    const prev = edges[(i - 1 + n) % n];
+    const curr = edges[i];
+    const denom = prev.ux * curr.uz - prev.uz * curr.ux;
+    const origCorner = polygon[i];
+    if (Math.abs(denom) < 1e-4) {
+      const mx = prev.nx + curr.nx;
+      const mz = prev.nz + curr.nz;
+      const mLen = Math.hypot(mx, mz) || 1;
+      out.push({ x: origCorner.x + (mx / mLen) * inset, z: origCorner.z + (mz / mLen) * inset });
+      continue;
+    }
+    const diffX = curr.p.x - prev.p.x;
+    const diffZ = curr.p.z - prev.p.z;
+    const t = (diffX * curr.uz - diffZ * curr.ux) / denom;
+    const ix = prev.p.x + prev.ux * t;
+    const iz = prev.p.z + prev.uz * t;
+    const miter = Math.hypot(ix - origCorner.x, iz - origCorner.z);
+    if (miter > inset * 2.5) {
+      const mx = prev.nx + curr.nx;
+      const mz = prev.nz + curr.nz;
+      const mLen = Math.hypot(mx, mz) || 1;
+      out.push({ x: origCorner.x + (mx / mLen) * inset, z: origCorner.z + (mz / mLen) * inset });
+    } else {
+      out.push({ x: ix, z: iz });
+    }
+  }
+
+  const nextSigned = polygonSignedArea(out);
+  if (Math.abs(nextSigned) < 0.05 || Math.sign(nextSigned) !== Math.sign(origSigned)) {
+    return polygon;
+  }
+  return out;
+}
+
+/** Finds a valid hole polygon strictly inside `outer`, trying progressive insets */
+export function fitHoleInsidePolygon(
+  hole: Point2D[],
+  outer: Point2D[],
+  margin = 0.02,
+): Point2D[] | null {
+  if (polygonStrictlyInside(hole, outer, margin)) return hole;
+  for (const k of [0.04, 0.08, 0.14, 0.2]) {
+    const candidate = insetPolygon(hole, k);
+    if (polygonStrictlyInside(candidate, outer, margin)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * Resolves walkthrough standing floor Y elevation as the camera crosses stairs.
+ * Only latches when within 0.95m vertically to prevent dropping off the main floor edge.
+ */
+export function resolveWalkthroughFloorY(
+  x: number,
+  z: number,
+  currentFloorY: number,
+  stairs: Staircase[],
+): { floorY: number; onStairId: string | null } {
+  for (const stair of stairs) {
+    const { lx, lz } = worldToStairLocal(stair, x, z);
+    if (
+      Math.abs(lx) <= stair.width * 0.5 + 0.12 &&
+      lz >= -stair.length * 0.5 - 0.18 &&
+      lz <= stair.length * 0.5 + 0.18
+    ) {
+      const t = Math.max(0, Math.min(1, (lz + stair.length * 0.5) / Math.max(0.2, stair.length)));
+      const stairY = t * BASEMENT_FLOOR_Y;
+      if (Math.abs(currentFloorY - stairY) <= 0.95) {
+        return { floorY: stairY, onStairId: stair.id };
+      }
+    }
+  }
+  return {
+    floorY: currentFloorY < BASEMENT_FLOOR_Y * 0.5 ? BASEMENT_FLOOR_Y : 0,
+    onStairId: null,
+  };
 }

@@ -1,10 +1,12 @@
 import type {
+  FloorLevel,
   MaterialDefinition,
   PaintFinish,
   PlacedItem,
   ProjectData,
   SnapTarget,
 } from '../types/project';
+import { normalizeLevel } from '../utils/geometry';
 
 export const FINISH_ROUGHNESS: Record<PaintFinish, number> = {
   matte: 0.92,
@@ -74,7 +76,14 @@ export const DEFAULT_CEILING_MATERIAL: MaterialDefinition = {
   textureKind: 'plaster',
 };
 
-export type DecorRoomGroup = 'living' | 'kitchen' | 'bedroom' | 'bath' | 'storage' | 'workshop';
+export type DecorRoomGroup =
+  | 'living'
+  | 'kitchen'
+  | 'bedroom'
+  | 'bath'
+  | 'storage'
+  | 'workshop'
+  | 'utility';
 export type LandscapeGroup = 'structures' | 'grills' | 'water-garden' | 'plants';
 
 export interface AssetCatalogItem {
@@ -543,6 +552,118 @@ export const DECOR_CATALOG: AssetCatalogItem[] = [
     defaultColor: '#a6774e',
     description: 'Cedar greenhouse potting table & shelf',
   },
+  {
+    id: 'storage-closet-shelf',
+    name: "Closet Shelf & Rod (7')",
+    category: 'decor',
+    roomGroup: 'storage',
+    width: 1.524,
+    depth: 0.42,
+    height: 0.36,
+    defaultSnapTarget: 'wall',
+    defaultElevationY: 2.1336,
+    defaultColor: '#f1efe9',
+    description: "Wall-mounted 7' shelf with clothes hanging bar underneath",
+  },
+  {
+    id: 'util-water-heater',
+    name: 'Hot Water Heater',
+    category: 'decor',
+    roomGroup: 'utility',
+    width: 0.62,
+    depth: 0.62,
+    height: 1.68,
+    defaultSnapTarget: 'floor',
+    defaultColor: '#d9dfe6',
+    description: 'Tank water heater with drip pan & copper lines',
+  },
+  {
+    id: 'util-washer-dryer',
+    name: 'Washer & Dryer Pair',
+    category: 'decor',
+    roomGroup: 'utility',
+    width: 1.44,
+    depth: 0.78,
+    height: 0.98,
+    defaultSnapTarget: 'floor',
+    surfaceTopY: 0.98,
+    defaultColor: '#e5e9ee',
+    description: 'Side-by-side front-load laundry machines',
+  },
+  {
+    id: 'util-washer-dryer-stack',
+    name: 'Stacked Washer / Dryer',
+    category: 'decor',
+    roomGroup: 'utility',
+    width: 0.72,
+    depth: 0.78,
+    height: 1.94,
+    defaultSnapTarget: 'floor',
+    defaultColor: '#e5e9ee',
+    description: 'Vertical stacked laundry tower',
+  },
+  {
+    id: 'util-furnace',
+    name: 'Furnace / Heater',
+    category: 'decor',
+    roomGroup: 'utility',
+    width: 0.66,
+    depth: 0.76,
+    height: 2.18,
+    defaultSnapTarget: 'floor',
+    defaultColor: '#7b848e',
+    description: 'Forced-air furnace with plenum ductwork',
+  },
+  {
+    id: 'util-ac-condenser',
+    name: 'Outdoor A/C Unit',
+    category: 'decor',
+    roomGroup: 'utility',
+    width: 0.86,
+    depth: 0.86,
+    height: 0.88,
+    defaultSnapTarget: 'floor',
+    defaultColor: '#8d969f',
+    description: 'Exterior condenser unit on concrete pad',
+  },
+  {
+    id: 'util-garden-hose',
+    name: 'Garden Hose & Reel',
+    category: 'decor',
+    roomGroup: 'utility',
+    width: 0.56,
+    depth: 0.34,
+    height: 0.52,
+    defaultSnapTarget: 'wall',
+    defaultElevationY: 0.68,
+    defaultColor: '#2f855a',
+    description: 'Wall-mounted spigot, steel reel & coiled hose',
+  },
+  {
+    id: 'util-utility-sink',
+    name: 'Laundry / Utility Sink',
+    category: 'decor',
+    roomGroup: 'utility',
+    width: 0.68,
+    depth: 0.58,
+    height: 0.88,
+    defaultSnapTarget: 'floor',
+    defaultColor: '#edf1f5',
+    description: 'Deep freestanding basin with high-arc faucet',
+  },
+  {
+    id: 'util-electrical-panel',
+    name: 'Electrical Panel',
+    category: 'decor',
+    roomGroup: 'utility',
+    width: 0.44,
+    depth: 0.14,
+    height: 0.78,
+    defaultSnapTarget: 'wall',
+    defaultElevationY: 1.32,
+    defaultColor: '#6b7280',
+    description: 'Wall-mounted breaker load center box',
+  },
 ];
 
 export const FOLIAGE_CATALOG: AssetCatalogItem[] = [
@@ -833,10 +954,13 @@ export function findSurfaceElevationAt(
   z: number,
   items: PlacedItem[],
   excludeId?: string,
+  level?: FloorLevel,
 ): number | null {
   let maxTopY: number | null = null;
+  const targetLevel = level !== undefined ? normalizeLevel(level) : undefined;
   for (const item of items) {
     if (item.id === excludeId) continue;
+    if (targetLevel !== undefined && normalizeLevel(item.level) !== targetLevel) continue;
     const meta = getAssetMeta(item.assetId);
     if (meta?.surfaceTopY === undefined) continue;
     const dx = x - item.position.x;
