@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DoorOpen,
   Hexagon,
+  Layers,
   Magnet,
   Maximize2,
   Minus,
@@ -17,10 +18,12 @@ import type {
   DoorStyle,
   DoorSwingSide,
   EditorTool,
+  FloorLevel,
   Opening,
   PlacedItem,
   Point2D,
   SnapTarget,
+  Staircase,
   Wall,
 } from '../types/project';
 import {
@@ -28,6 +31,7 @@ import {
   distance2D,
   findNearestEndpoint,
   getWallCursorSide,
+  normalizeLevel,
   pointInPolygon,
   polygonArea,
   polygonCentroid,
@@ -35,6 +39,7 @@ import {
   snapPointToGrid,
   wallAngle,
   wallLength,
+  worldToStairLocal,
 } from '../utils/geometry';
 import {
   formatArea,
@@ -54,6 +59,7 @@ type DragState =
   | { kind: 'pan'; startScreenX: number; startScreenY: number; origPanX: number; origPanZ: number }
   | { kind: 'wall-endpoint'; wallId: string; endpoint: 'start' | 'end' }
   | { kind: 'opening'; openingId: string; wallId: string }
+  | { kind: 'stair'; stairId: string; offsetX: number; offsetZ: number }
   | {
       kind: 'item';
       itemKind: 'decor' | 'foliage';
@@ -64,6 +70,90 @@ type DragState =
       offsetX: number;
       offsetZ: number;
     };
+
+function drawStairSymbol(
+  ctx: CanvasRenderingContext2D,
+  stair: Staircase,
+  ppm: number,
+  activeLevel: FloorLevel,
+  isSelected: boolean,
+  isGhost = false,
+): void {
+  const w = stair.width * ppm;
+  const l = stair.length * ppm;
+  const treadCount = 13;
+  const stepH = l / treadCount;
+
+  ctx.save();
+  ctx.rotate(-stair.rotationY);
+  if (isGhost) ctx.globalAlpha = 0.7;
+
+  // Well background & perimeter
+  ctx.fillStyle = isSelected ? 'rgba(186,230,253,0.7)' : 'rgba(241,238,232,0.88)';
+  ctx.fillRect(-w * 0.5, -l * 0.5, w, l);
+
+  // Treads
+  ctx.strokeStyle = isSelected ? '#0284c7' : '#64748b';
+  ctx.lineWidth = 0.9;
+  for (let i = 1; i < treadCount; i++) {
+    const ty = -l * 0.5 + i * stepH;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.5, ty);
+    ctx.lineTo(w * 0.5, ty);
+    ctx.stroke();
+  }
+
+  // Outer frame (dashed cutout indicator when on Main floor)
+  ctx.strokeStyle = isGhost ? '#0284c7' : isSelected ? '#0ea5e9' : '#334155';
+  ctx.lineWidth = isSelected || isGhost ? 2.2 : 1.4;
+  if (activeLevel === 'main' && !stair.topGuardrail) ctx.setLineDash([5, 3]);
+  ctx.strokeRect(-w * 0.5, -l * 0.5, w, l);
+  ctx.setLineDash([]);
+
+  // Railing bars along sides
+  ctx.strokeStyle = isSelected ? '#0284c7' : '#1e293b';
+  ctx.lineWidth = 2.6;
+  if (stair.railings === 'both' || stair.railings === 'left') {
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.5 + 2, -l * 0.5);
+    ctx.lineTo(-w * 0.5 + 2, l * 0.5);
+    ctx.stroke();
+  }
+  if (stair.railings === 'both' || stair.railings === 'right') {
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5 - 2, -l * 0.5);
+    ctx.lineTo(w * 0.5 - 2, l * 0.5);
+    ctx.stroke();
+  }
+
+  // Center walk-line arrow: DN from top (-l/2 -> +l/2) on Main, UP (+l/2 -> -l/2) on Basement
+  const isDown = activeLevel === 'main';
+  const yStart = isDown ? -l * 0.34 : l * 0.34;
+  const yEnd = isDown ? l * 0.34 : -l * 0.34;
+  const arrowDir = isDown ? 1 : -1;
+  ctx.strokeStyle = '#0284c7';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(0, yStart);
+  ctx.lineTo(0, yEnd);
+  ctx.moveTo(-5, yEnd - arrowDir * 6);
+  ctx.lineTo(0, yEnd);
+  ctx.lineTo(5, yEnd - arrowDir * 6);
+  ctx.stroke();
+
+  if (w >= 22 && l >= 36) {
+    const label = isDown ? 'DN' : 'UP';
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillRect(-10, -7, 20, 14);
+    ctx.fillStyle = '#0369a1';
+    ctx.font = '700 9px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 0, 0);
+  }
+
+  ctx.restore();
+}
 
 function getDecorDrawLayer(item: PlacedItem): number {
   if (item.assetId === 'rug-area') return 0;
@@ -992,6 +1082,141 @@ function drawFurnitureSymbol(
     ctx.arc(0, 0, Math.max(2, r * 0.12), 0, Math.PI * 2);
     ctx.fillStyle = '#4a3525';
     ctx.fill();
+  } else if (item.assetId === 'storage-closet-shelf') {
+    // Dashed wall shelf + horizontal hanging rod bar underneath
+    ctx.fillStyle = hexToRgba(color, 0.55);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#475569';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.setLineDash([5, 3]);
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.setLineDash([]);
+    // Hanging rod line
+    ctx.strokeStyle = isSelected ? '#0284c7' : '#334155';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.46, d * 0.08);
+    ctx.lineTo(w * 0.46, d * 0.08);
+    ctx.stroke();
+    // Subtle hanger cross-ticks
+    ctx.lineWidth = 0.9;
+    for (const hx of [-w * 0.25, 0, w * 0.25]) {
+      ctx.beginPath();
+      ctx.moveTo(hx, d * 0.08 - d * 0.28);
+      ctx.lineTo(hx, d * 0.08 + d * 0.28);
+      ctx.stroke();
+    }
+  } else if (item.assetId === 'util-water-heater') {
+    const r = Math.min(w, d) * 0.46;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(color, 0.88);
+    ctx.fill();
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
+    ctx.lineWidth = isSelected ? 2.2 : 1.3;
+    ctx.stroke();
+    ctx.fillStyle = '#0f172a';
+    ctx.font = `700 ${Math.max(6, Math.round(r * 0.65))}px ui-monospace, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('WH', 0, 0);
+  } else if (item.assetId === 'util-washer-dryer') {
+    ctx.fillStyle = hexToRgba(color, 0.9);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.beginPath();
+    ctx.moveTo(0, -d * 0.5);
+    ctx.lineTo(0, d * 0.5);
+    ctx.stroke();
+    ctx.fillStyle = '#1e293b';
+    ctx.font = `700 ${Math.max(6, Math.round(Math.min(w * 0.25, d * 0.36)))}px ui-monospace, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('W', -w * 0.25, 0);
+    ctx.fillText('D', w * 0.25, 0);
+  } else if (item.assetId === 'util-washer-dryer-stack') {
+    ctx.fillStyle = hexToRgba(color, 0.9);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.fillStyle = '#1e293b';
+    ctx.font = `700 ${Math.max(6, Math.round(Math.min(w, d) * 0.3))}px ui-monospace, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('W/D', 0, 0);
+  } else if (item.assetId === 'util-furnace') {
+    ctx.fillStyle = hexToRgba(color, 0.88);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#1e293b';
+    ctx.lineWidth = isSelected ? 2.2 : 1.3;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.48, -d * 0.48);
+    ctx.lineTo(w * 0.48, d * 0.48);
+    ctx.moveTo(w * 0.48, -d * 0.48);
+    ctx.lineTo(-w * 0.48, d * 0.48);
+    ctx.stroke();
+    ctx.fillStyle = '#0f172a';
+    ctx.font = `700 ${Math.max(6, Math.round(Math.min(w, d) * 0.28))}px ui-monospace, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('HVAC', 0, 0);
+  } else if (item.assetId === 'util-ac-condenser') {
+    ctx.fillStyle = hexToRgba(color, 0.85);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#1e293b';
+    ctx.lineWidth = isSelected ? 2.2 : 1.3;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.min(w, d) * 0.34, 0, Math.PI * 2);
+    ctx.fillStyle = '#334155';
+    ctx.fill();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.24, 0);
+    ctx.lineTo(w * 0.24, 0);
+    ctx.moveTo(0, -d * 0.24);
+    ctx.lineTo(0, d * 0.24);
+    ctx.stroke();
+  } else if (item.assetId === 'util-garden-hose') {
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#0f172a';
+    ctx.lineWidth = isSelected ? 2 : 1.1;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.beginPath();
+    ctx.arc(0, 0.08 * d, Math.min(w, d) * 0.42, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(color, 0.92);
+    ctx.fill();
+    ctx.strokeStyle = '#14532d';
+    ctx.stroke();
+  } else if (item.assetId === 'util-utility-sink') {
+    ctx.fillStyle = hexToRgba(color, 0.95);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-w * 0.36, -d * 0.3, w * 0.72, d * 0.64);
+    ctx.beginPath();
+    ctx.arc(0, d * 0.02, Math.max(1.8, Math.min(w, d) * 0.08), 0, Math.PI * 2);
+    ctx.fillStyle = '#475569';
+    ctx.fill();
+  } else if (item.assetId === 'util-electrical-panel') {
+    ctx.fillStyle = hexToRgba(color, 0.92);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#0f172a';
+    ctx.lineWidth = isSelected ? 2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(-w * 0.14, -d * 0.25, w * 0.28, d * 0.5);
   } else {
     ctx.fillStyle = hexToRgba(color, 0.72);
     ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
@@ -1018,6 +1243,7 @@ export const Editor2D: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const project = useProjectStore((s) => s.project);
+  const activeLevel = useProjectStore((s) => s.activeLevel);
   const activeTool = useProjectStore((s) => s.activeTool);
   const placingAssetId = useProjectStore((s) => s.placingAssetId);
   const placingRotationY = useProjectStore((s) => s.placingRotationY);
@@ -1026,6 +1252,7 @@ export const Editor2D: React.FC = () => {
   const parcelFitVersion = useProjectStore((s) => s.parcelFitVersion);
   const selection = useProjectStore((s) => s.selection);
 
+  const setActiveLevel = useProjectStore((s) => s.setActiveLevel);
   const setActiveTool = useProjectStore((s) => s.setActiveTool);
   const setPlacingDoorStyle = useProjectStore((s) => s.setPlacingDoorStyle);
   const setSelection = useProjectStore((s) => s.setSelection);
@@ -1035,6 +1262,8 @@ export const Editor2D: React.FC = () => {
   const addOpening = useProjectStore((s) => s.addOpening);
   const updateOpening = useProjectStore((s) => s.updateOpening);
   const addRoom = useProjectStore((s) => s.addRoom);
+  const addStaircase = useProjectStore((s) => s.addStaircase);
+  const updateStaircase = useProjectStore((s) => s.updateStaircase);
   const addHardscape = useProjectStore((s) => s.addHardscape);
   const addPlacedItem = useProjectStore((s) => s.addPlacedItem);
   const updatePlacedItem = useProjectStore((s) => s.updatePlacedItem);
@@ -1051,11 +1280,11 @@ export const Editor2D: React.FC = () => {
   const hasAutoFitRef = useRef(false);
   const lastFitVersionRef = useRef(0);
 
-  // Clear in-progress drawing chains when switching tools
+  // Clear in-progress drawing chains when switching tools or floor levels
   useEffect(() => {
     setWallChainStart(null);
     setPolyPoints([]);
-  }, [activeTool]);
+  }, [activeLevel, activeTool]);
 
   // Spacebar pan modifier
   useEffect(() => {
@@ -1144,17 +1373,19 @@ export const Editor2D: React.FC = () => {
   const getSnappedPoint = useCallback(
     (rawWorld: Point2D, excludeWallId?: string): Point2D => {
       const cornerSnapTol = Math.max(0.28, 12 / camera.ppm);
-      const nearest = findNearestEndpoint(rawWorld, project.walls, cornerSnapTol, excludeWallId);
+      const levelWalls = project.walls.filter((w) => normalizeLevel(w.level) === activeLevel);
+      const nearest = findNearestEndpoint(rawWorld, levelWalls, cornerSnapTol, excludeWallId);
       if (nearest) return nearest;
       return snapPointToGrid(rawWorld, project.settings.gridSize, project.settings.snapToGrid);
     },
-    [camera.ppm, project.settings.gridSize, project.settings.snapToGrid, project.walls],
+    [activeLevel, camera.ppm, project.settings.gridSize, project.settings.snapToGrid, project.walls],
   );
 
   const findNearestWallHit = useCallback(
     (worldPt: Point2D, maxDistMeters: number): { wall: Wall; along: number; closest: Point2D; dist: number } | null => {
       let best: { wall: Wall; along: number; closest: Point2D; dist: number } | null = null;
       for (const wall of project.walls) {
+        if (normalizeLevel(wall.level) !== activeLevel) continue;
         const proj = projectPointOnSegment(worldPt, wall.start, wall.end);
         const tol = Math.max(maxDistMeters, wall.thickness * 0.75 + 0.12);
         if (proj.dist <= tol && (!best || proj.dist < best.dist)) {
@@ -1163,7 +1394,7 @@ export const Editor2D: React.FC = () => {
       }
       return best;
     },
-    [project.walls],
+    [activeLevel, project.walls],
   );
 
   // Main render pass
@@ -1178,8 +1409,8 @@ export const Editor2D: React.FC = () => {
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // 1. Crisp architectural paper background
-    ctx.fillStyle = '#eef2f6';
+    // 1. Crisp architectural paper background (subtle cool tint on Basement level)
+    ctx.fillStyle = activeLevel === 'basement' ? '#e6edf5' : '#eef2f6';
     ctx.fillRect(0, 0, canvasSize.width, canvasSize.height);
 
     // Parcel lawn tint & property boundary
@@ -1261,34 +1492,84 @@ export const Editor2D: React.FC = () => {
       pTopLeft.sy - 8,
     );
 
-    // 3. Hardscape polygons
-    for (const hs of project.landscape.hardscapes) {
-      if (hs.polygon.length < 3) continue;
-      const mat = resolveMaterial(project, hs.materialId);
-      const isSel = selection?.kind === 'hardscape' && selection.id === hs.id;
-      ctx.beginPath();
-      hs.polygon.forEach((pt, idx) => {
-        const s = worldToScreen(pt.x, pt.z);
-        if (idx === 0) ctx.moveTo(s.sx, s.sy);
-        else ctx.lineTo(s.sx, s.sy);
-      });
-      ctx.closePath();
-      ctx.fillStyle = hexToRgba(mat.color, 0.62);
-      ctx.fill();
-      ctx.strokeStyle = isSel ? '#0ea5e9' : '#64748b';
-      ctx.lineWidth = isSel ? 2.5 : 1.2;
-      ctx.stroke();
+    // 3. Hardscape polygons (Main floor exterior only)
+    if (activeLevel === 'main') {
+      for (const hs of project.landscape.hardscapes) {
+        if (hs.polygon.length < 3) continue;
+        const mat = resolveMaterial(project, hs.materialId);
+        const isSel = selection?.kind === 'hardscape' && selection.id === hs.id;
+        ctx.beginPath();
+        hs.polygon.forEach((pt, idx) => {
+          const s = worldToScreen(pt.x, pt.z);
+          if (idx === 0) ctx.moveTo(s.sx, s.sy);
+          else ctx.lineTo(s.sx, s.sy);
+        });
+        ctx.closePath();
+        ctx.fillStyle = hexToRgba(mat.color, 0.62);
+        ctx.fill();
+        ctx.strokeStyle = isSel ? '#0ea5e9' : '#64748b';
+        ctx.lineWidth = isSel ? 2.5 : 1.2;
+        ctx.stroke();
 
-      const c = polygonCentroid(hs.polygon);
-      const cs = worldToScreen(c.x, c.z);
-      ctx.fillStyle = '#334155';
-      ctx.font = '600 10px Inter, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(hs.name, cs.sx, cs.sy);
+        const c = polygonCentroid(hs.polygon);
+        const cs = worldToScreen(c.x, c.z);
+        ctx.fillStyle = '#334155';
+        ctx.font = '600 10px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(hs.name, cs.sx, cs.sy);
+      }
     }
 
-    // 4. Room floor polygons
+    // 3b. Cross-level architectural reference underlay
+    if (activeLevel === 'basement') {
+      // Faint main-floor rooms + dashed main-floor walls so basement aligns upstairs
+      for (const room of project.rooms) {
+        if (normalizeLevel(room.level) !== 'main' || room.polygon.length < 3) continue;
+        ctx.beginPath();
+        room.polygon.forEach((pt, idx) => {
+          const s = worldToScreen(pt.x, pt.z);
+          if (idx === 0) ctx.moveTo(s.sx, s.sy);
+          else ctx.lineTo(s.sx, s.sy);
+        });
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
+        ctx.fill();
+      }
+      ctx.save();
+      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.42)';
+      ctx.lineWidth = 1.6;
+      for (const w of project.walls) {
+        if (normalizeLevel(w.level) !== 'main') continue;
+        const s1 = worldToScreen(w.start.x, w.start.z);
+        const s2 = worldToScreen(w.end.x, w.end.z);
+        ctx.beginPath();
+        ctx.moveTo(s1.sx, s1.sy);
+        ctx.lineTo(s2.sx, s2.sy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else {
+      // Faint dashed outline of basement walls when editing Main floor
+      ctx.save();
+      ctx.setLineDash([4, 6]);
+      ctx.strokeStyle = 'rgba(71, 85, 105, 0.25)';
+      ctx.lineWidth = 1.3;
+      for (const w of project.walls) {
+        if (normalizeLevel(w.level) !== 'basement') continue;
+        const s1 = worldToScreen(w.start.x, w.start.z);
+        const s2 = worldToScreen(w.end.x, w.end.z);
+        ctx.beginPath();
+        ctx.moveTo(s1.sx, s1.sy);
+        ctx.lineTo(s2.sx, s2.sy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 4. Room floor polygons on activeLevel
     for (const room of project.rooms) {
+      if (normalizeLevel(room.level) !== activeLevel) continue;
       if (room.polygon.length < 3) continue;
       const mat = resolveMaterial(project, room.floorMaterialId);
       const isSel = selection?.kind === 'room' && selection.id === room.id;
@@ -1320,10 +1601,10 @@ export const Editor2D: React.FC = () => {
       ctx.fillText(formatArea(area, project.units), cs.sx, cs.sy + 7);
     }
 
-    // 5. Decor & Foliage CAD symbols (layered: rugs < floor < surface < wall-hung)
-    const sortedDecor = [...project.decor].sort(
-      (a, b) => getDecorDrawLayer(a) - getDecorDrawLayer(b),
-    );
+    // 5. Decor (activeLevel) & Foliage (main only) CAD symbols
+    const sortedDecor = [...project.decor]
+      .filter((d) => normalizeLevel(d.level) === activeLevel)
+      .sort((a, b) => getDecorDrawLayer(a) - getDecorDrawLayer(b));
     for (const item of sortedDecor) {
       const s = worldToScreen(item.position.x, item.position.z);
       ctx.save();
@@ -1331,16 +1612,35 @@ export const Editor2D: React.FC = () => {
       drawFurnitureSymbol(ctx, item, camera.ppm, selection?.kind === 'decor' && selection.id === item.id);
       ctx.restore();
     }
-    for (const item of project.landscape.foliage) {
-      const s = worldToScreen(item.position.x, item.position.z);
+    if (activeLevel === 'main') {
+      for (const item of project.landscape.foliage) {
+        const s = worldToScreen(item.position.x, item.position.z);
+        ctx.save();
+        ctx.translate(s.sx, s.sy);
+        drawFurnitureSymbol(ctx, item, camera.ppm, selection?.kind === 'foliage' && selection.id === item.id);
+        ctx.restore();
+      }
+    }
+
+    // 5b. Staircases connecting Main ↔ Basement (visible on both levels)
+    for (const stair of project.stairs ?? []) {
+      const s = worldToScreen(stair.position.x, stair.position.z);
       ctx.save();
       ctx.translate(s.sx, s.sy);
-      drawFurnitureSymbol(ctx, item, camera.ppm, selection?.kind === 'foliage' && selection.id === item.id);
+      drawStairSymbol(
+        ctx,
+        stair,
+        camera.ppm,
+        activeLevel,
+        selection?.kind === 'stair' && selection.id === stair.id,
+        false,
+      );
       ctx.restore();
     }
 
-    // 6. Walls as crisp dark architectural poches with interior/exterior accents
+    // 6. Walls on activeLevel as crisp dark architectural poches with interior/exterior accents
     for (const wall of project.walls) {
+      if (normalizeLevel(wall.level) !== activeLevel) continue;
       const len = wallLength(wall);
       if (len < 0.02) continue;
       const isSel = selection?.kind === 'wall' && selection.id === wall.id;
@@ -1420,10 +1720,10 @@ export const Editor2D: React.FC = () => {
       }
     }
 
-    // 7. Parametric Openings (cut cleanly into walls)
+    // 7. Parametric Openings on activeLevel (cut cleanly into walls)
     for (const op of project.openings) {
       const wall = project.walls.find((w) => w.id === op.wallId);
-      if (!wall) continue;
+      if (!wall || normalizeLevel(wall.level) !== activeLevel) continue;
       const len = wallLength(wall);
       if (len < 0.05) continue;
       const isSel = selection?.kind === 'opening' && selection.id === op.id;
@@ -1440,7 +1740,7 @@ export const Editor2D: React.FC = () => {
       ctx.rotate(angle);
 
       // Clear wall opening gap
-      ctx.fillStyle = '#eef2f6';
+      ctx.fillStyle = activeLevel === 'basement' ? '#e6edf5' : '#eef2f6';
       ctx.fillRect(opCenter - opW * 0.5, -pxThick * 0.5 - 1.5, opW, pxThick + 3);
 
       if (op.type === 'door') {
@@ -1607,6 +1907,27 @@ export const Editor2D: React.FC = () => {
             ctx.stroke();
           }
         }
+      } else if (activeTool === 'stair') {
+        const s = worldToScreen(snapped.x, snapped.z);
+        ctx.save();
+        ctx.translate(s.sx, s.sy);
+        drawStairSymbol(
+          ctx,
+          {
+            id: 'ghost-stair',
+            position: snapped,
+            width: 1.0668,
+            length: 3.3528,
+            rotationY: placingRotationY,
+            railings: 'both',
+            topGuardrail: true,
+          },
+          camera.ppm,
+          activeLevel,
+          true,
+          true,
+        );
+        ctx.restore();
       } else if ((activeTool === 'place-decor' || activeTool === 'place-foliage') && placingAssetId) {
         const s = worldToScreen(snapped.x, snapped.z);
         ctx.save();
@@ -1629,6 +1950,7 @@ export const Editor2D: React.FC = () => {
       }
     }
   }, [
+    activeLevel,
     activeTool,
     camera,
     canvasSize,
@@ -1725,6 +2047,12 @@ export const Editor2D: React.FC = () => {
       return;
     }
 
+    if (activeTool === 'stair') {
+      const snapped = getSnappedPoint(world);
+      addStaircase(snapped.x, snapped.z, placingRotationY);
+      return;
+    }
+
     if ((activeTool === 'place-decor' || activeTool === 'place-foliage') && placingAssetId) {
       const snapped = getSnappedPoint(world);
       const itemKind = activeTool === 'place-decor' ? 'decor' : 'foliage';
@@ -1735,7 +2063,9 @@ export const Editor2D: React.FC = () => {
     // === SELECT TOOL HIT-TESTING ===
     // 1. Selected wall endpoint drag handles
     if (selection?.kind === 'wall') {
-      const wall = project.walls.find((w) => w.id === selection.id);
+      const wall = project.walls.find(
+        (w) => w.id === selection.id && normalizeLevel(w.level) === activeLevel,
+      );
       if (wall) {
         for (const ep of ['start', 'end'] as const) {
           const hs = worldToScreen(wall[ep].x, wall[ep].z);
@@ -1748,11 +2078,28 @@ export const Editor2D: React.FC = () => {
       }
     }
 
-    // 2. Openings
+    // 1b. Staircases (selectable & draggable on both Main and Basement levels)
+    for (let i = (project.stairs ?? []).length - 1; i >= 0; i--) {
+      const st = project.stairs![i];
+      const { lx, lz } = worldToStairLocal(st, world.x, world.z);
+      if (Math.abs(lx) <= st.width * 0.5 + 0.14 && Math.abs(lz) <= st.length * 0.5 + 0.14) {
+        setSelection({ kind: 'stair', id: st.id });
+        pushHistorySnapshot();
+        dragRef.current = {
+          kind: 'stair',
+          stairId: st.id,
+          offsetX: st.position.x - world.x,
+          offsetZ: st.position.z - world.z,
+        };
+        return;
+      }
+    }
+
+    // 2. Openings on activeLevel
     let bestOpening: { op: Opening; dist: number } | null = null;
     for (const op of project.openings) {
       const wall = project.walls.find((w) => w.id === op.wallId);
-      if (!wall) continue;
+      if (!wall || normalizeLevel(wall.level) !== activeLevel) continue;
       const len = wallLength(wall);
       if (len < 0.05) continue;
       const ux = (wall.end.x - wall.start.x) / len;
@@ -1779,7 +2126,7 @@ export const Editor2D: React.FC = () => {
       return;
     }
 
-    // 3. Decor & Foliage (reverse order so top-most drawn hits first)
+    // 3. Decor (activeLevel) & Foliage (main only)
     const testItemList = (list: PlacedItem[], kind: 'decor' | 'foliage'): PlacedItem | null => {
       for (let i = list.length - 1; i >= 0; i--) {
         const item = list[i];
@@ -1800,27 +2147,31 @@ export const Editor2D: React.FC = () => {
       return null;
     };
 
-    const hitFoliage = testItemList(project.landscape.foliage, 'foliage');
-    if (hitFoliage) {
-      setSelection({ kind: 'foliage', id: hitFoliage.id });
-      pushHistorySnapshot();
-      dragRef.current = {
-        kind: 'item',
-        itemKind: 'foliage',
-        itemId: hitFoliage.id,
-        assetId: hitFoliage.assetId,
-        snapTarget: hitFoliage.snapTarget,
-        origY: hitFoliage.position.y,
-        offsetX: hitFoliage.position.x - world.x,
-        offsetZ: hitFoliage.position.z - world.z,
-      };
-      return;
+    if (activeLevel === 'main') {
+      const hitFoliage = testItemList(project.landscape.foliage, 'foliage');
+      if (hitFoliage) {
+        setSelection({ kind: 'foliage', id: hitFoliage.id });
+        pushHistorySnapshot();
+        dragRef.current = {
+          kind: 'item',
+          itemKind: 'foliage',
+          itemId: hitFoliage.id,
+          assetId: hitFoliage.assetId,
+          snapTarget: hitFoliage.snapTarget,
+          origY: hitFoliage.position.y,
+          offsetX: hitFoliage.position.x - world.x,
+          offsetZ: hitFoliage.position.z - world.z,
+        };
+        return;
+      }
     }
-    // Hit-test decor by layer descending (wall-hung > surface > floor > rugs)
+    // Hit-test decor on activeLevel by layer descending (wall-hung > surface > floor > rugs)
     const decorLayers = [3, 2, 1, 0];
     let hitDecor: PlacedItem | null = null;
     for (const layer of decorLayers) {
-      const group = project.decor.filter((d) => getDecorDrawLayer(d) === layer);
+      const group = project.decor.filter(
+        (d) => normalizeLevel(d.level) === activeLevel && getDecorDrawLayer(d) === layer,
+      );
       const hit = testItemList(group, 'decor');
       if (hit) {
         hitDecor = hit;
@@ -1843,26 +2194,31 @@ export const Editor2D: React.FC = () => {
       return;
     }
 
-    // 4. Walls
+    // 4. Walls on activeLevel
     const wallHit = findNearestWallHit(world, 0.25);
     if (wallHit) {
       setSelection({ kind: 'wall', id: wallHit.wall.id });
       return;
     }
 
-    // 5. Rooms
+    // 5. Rooms on activeLevel
     for (let i = project.rooms.length - 1; i >= 0; i--) {
-      if (pointInPolygon(world, project.rooms[i].polygon)) {
+      if (
+        normalizeLevel(project.rooms[i].level) === activeLevel &&
+        pointInPolygon(world, project.rooms[i].polygon)
+      ) {
         setSelection({ kind: 'room', id: project.rooms[i].id });
         return;
       }
     }
 
-    // 6. Hardscapes
-    for (let i = project.landscape.hardscapes.length - 1; i >= 0; i--) {
-      if (pointInPolygon(world, project.landscape.hardscapes[i].polygon)) {
-        setSelection({ kind: 'hardscape', id: project.landscape.hardscapes[i].id });
-        return;
+    // 6. Hardscapes (main only)
+    if (activeLevel === 'main') {
+      for (let i = project.landscape.hardscapes.length - 1; i >= 0; i--) {
+        if (pointInPolygon(world, project.landscape.hardscapes[i].polygon)) {
+          setSelection({ kind: 'hardscape', id: project.landscape.hardscapes[i].id });
+          return;
+        }
       }
     }
 
@@ -1918,6 +2274,20 @@ export const Editor2D: React.FC = () => {
       return;
     }
 
+    if (drag.kind === 'stair') {
+      const snapped = snapPointToGrid(
+        { x: world.x + drag.offsetX, z: world.z + drag.offsetZ },
+        project.settings.gridSize,
+        project.settings.snapToGrid,
+      );
+      updateStaircase(
+        drag.stairId,
+        { position: { x: Number(snapped.x.toFixed(3)), z: Number(snapped.z.toFixed(3)) } },
+        false,
+      );
+      return;
+    }
+
     if (drag.kind === 'item') {
       const targetRaw = { x: world.x + drag.offsetX, z: world.z + drag.offsetZ };
       const snapped = snapPointToGrid(
@@ -1927,7 +2297,7 @@ export const Editor2D: React.FC = () => {
       );
       const nextY =
         drag.snapTarget === 'surface'
-          ? (findSurfaceElevationAt(snapped.x, snapped.z, project.decor, drag.itemId) ??
+          ? (findSurfaceElevationAt(snapped.x, snapped.z, project.decor, drag.itemId, activeLevel) ??
             getAssetMeta(drag.assetId)?.defaultElevationY ??
             0.91)
           : drag.origY;
@@ -1980,6 +2350,16 @@ export const Editor2D: React.FC = () => {
     { tool: 'door', label: 'Place Door', icon: <DoorOpen className="h-4 w-4" /> },
     { tool: 'window', label: 'Place Window', icon: <Square className="h-4 w-4" /> },
     { tool: 'room', label: 'Room Floor', icon: <Hexagon className="h-4 w-4" /> },
+    {
+      tool: 'stair',
+      label: 'Basement Stairs',
+      icon: (
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 19h5v-4h5v-4h5V7" />
+          <path d="M4 19h16" opacity="0.3" />
+        </svg>
+      ),
+    },
     { tool: 'hardscape', label: 'Patio / Path', icon: <Maximize2 className="h-4 w-4" /> },
   ];
 
@@ -2066,7 +2446,8 @@ export const Editor2D: React.FC = () => {
       {activeTool !== 'select' && (
         <div className="pointer-events-none absolute left-1/2 top-3 flex -translate-x-1/2 flex-col items-center gap-1.5">
           <div className="rounded-full border border-studio-border bg-studio-bar/90 px-3.5 py-1.5 text-xs font-medium text-studio-text shadow-lg backdrop-blur-sm">
-            {activeTool === 'wall' && 'Click to place wall corners · Right-click or Esc to finish chain'}
+            {activeTool === 'wall' &&
+              `Drawing on ${activeLevel === 'basement' ? 'Basement' : 'Main Floor'} · Click corners · Right-click or Esc to finish`}
             {activeTool === 'door' &&
               placingDoorStyle === 'standard' &&
               'Move cursor to either side of a wall to set swing direction · Press R to flip hinge · Click to place'}
@@ -2077,7 +2458,10 @@ export const Editor2D: React.FC = () => {
               placingDoorStyle === 'garage' &&
               'Move cursor to set interior rail side · Click any wall to place a garage door'}
             {activeTool === 'window' && 'Click any wall to place a window opening'}
-            {activeTool === 'room' && 'Click room corners · Double-click or click first point to close'}
+            {activeTool === 'room' &&
+              `Click ${activeLevel === 'basement' ? 'basement' : 'room'} corners · Double-click or click first point to close`}
+            {activeTool === 'stair' &&
+              'Click to place basement stairs · Press R to rotate 90° · Esc to cancel'}
             {activeTool === 'hardscape' &&
               'Click patio, path, or pond corners · Double-click or click first point to close'}
             {(activeTool === 'place-decor' || activeTool === 'place-foliage') &&
@@ -2171,10 +2555,37 @@ export const Editor2D: React.FC = () => {
         )}
       </div>
 
-      {/* Compass indicator top-right */}
-      <div className="pointer-events-none absolute right-3 top-3 flex h-8 w-8 flex-col items-center justify-center rounded-full border border-studio-border bg-studio-bar/85 text-[9px] font-bold text-studio-muted shadow-md">
-        <span className="text-blueprint-400">N</span>
-        <span className="-mt-1 text-[7px] text-studio-muted">▲</span>
+      {/* Top-right Level Switcher + Compass indicator */}
+      <div className="pointer-events-auto absolute right-3 top-3 flex items-center gap-2">
+        <div
+          className="flex items-center gap-0.5 rounded-full border border-studio-border bg-studio-bar/90 p-0.5 shadow-md backdrop-blur-sm"
+          title="Switch Active 2D Floor Level"
+        >
+          <Layers className="ml-1.5 mr-0.5 h-3 w-3 text-studio-muted" />
+          {(
+            [
+              { id: 'main', label: 'Main' },
+              { id: 'basement', label: 'Basement' },
+            ] as const
+          ).map((lvl) => (
+            <button
+              key={lvl.id}
+              type="button"
+              onClick={() => setActiveLevel(lvl.id)}
+              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                activeLevel === lvl.id
+                  ? 'bg-blueprint-500 text-white'
+                  : 'text-studio-muted hover:text-studio-text'
+              }`}
+            >
+              {lvl.label}
+            </button>
+          ))}
+        </div>
+        <div className="pointer-events-none flex h-8 w-8 flex-col items-center justify-center rounded-full border border-studio-border bg-studio-bar/85 text-[9px] font-bold text-studio-muted shadow-md">
+          <span className="text-blueprint-400">N</span>
+          <span className="-mt-1 text-[7px] text-studio-muted">▲</span>
+        </div>
       </div>
     </div>
   );

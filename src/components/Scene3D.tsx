@@ -10,32 +10,67 @@ import {
   disposeTextureCache,
   getProceduralMaterial,
 } from '../three/proceduralTextures';
+import { buildStairGroup } from '../three/stairBuilder';
 import { buildWallGroup } from '../three/wallBuilder';
-import type { Point2D, Selection } from '../types/project';
+import type { FloorLevel, Point2D, Selection } from '../types/project';
 import {
+  BASEMENT_FLOOR_Y,
   computeWallJoinAdjustments,
+  fitHoleInsidePolygon,
+  getLevelElevation,
+  getStairFootprintPolygon,
+  insetPolygon,
+  normalizeLevel,
   polygonCentroid,
+  polygonSignedArea,
+  polygonsDisjoint,
+  polygonStrictlyInside,
   resolveWalkthroughCollision,
+  resolveWalkthroughFloorY,
 } from '../utils/geometry';
 import { formatLength } from '../utils/units';
+
+function toThreeShapePoints(polygon: Point2D[], wantCCW: boolean): THREE.Vector2[] {
+  // Shape uses (wx, -wz) so rotateX(-PI/2) maps (wx, -wz, d) -> (wx, d, wz) identically to 2D!
+  // Note: flipping z -> -z reverses signed area polarity relative to (x, z).
+  const isCCWInShape = polygonSignedArea(polygon) < 0;
+  const ordered = isCCWInShape === wantCCW ? polygon : [...polygon].reverse();
+  return ordered.map((pt) => new THREE.Vector2(pt.x, -pt.z));
+}
 
 function createHorizontalSlabGeometry(
   polygon: Point2D[],
   thickness: number,
   tileScale = 1.6,
+  holes: Point2D[][] = [],
 ): THREE.ExtrudeGeometry {
-  const shape = new THREE.Shape();
-  polygon.forEach((pt, idx) => {
-    // Shape uses (wx, -wz) so rotateX(-PI/2) maps (wx, -wz, d) -> (wx, d, wz) identically to 2D!
-    if (idx === 0) shape.moveTo(pt.x, -pt.z);
-    else shape.lineTo(pt.x, -pt.z);
-  });
-  shape.closePath();
+  const shape = new THREE.Shape(toThreeShapePoints(polygon, true));
+  for (const hole of holes) {
+    if (hole.length < 3) continue;
+    const path = new THREE.Path(toThreeShapePoints(hole, false));
+    shape.holes.push(path);
+  }
 
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: thickness,
     bevelEnabled: false,
   });
+  geo.rotateX(-Math.PI / 2);
+  applyFloorPlanarUVs(geo, tileScale);
+  return geo;
+}
+
+function createHorizontalPlaneGeometry(
+  polygon: Point2D[],
+  tileScale = 3.2,
+  holes: Point2D[][] = [],
+): THREE.ShapeGeometry {
+  const shape = new THREE.Shape(toThreeShapePoints(polygon, true));
+  for (const hole of holes) {
+    if (hole.length < 3) continue;
+    shape.holes.push(new THREE.Path(toThreeShapePoints(hole, false)));
+  }
+  const geo = new THREE.ShapeGeometry(shape);
   geo.rotateX(-Math.PI / 2);
   applyFloorPlanarUVs(geo, tileScale);
   return geo;
@@ -96,20 +131,25 @@ export const Scene3D: React.FC = () => {
 
   const project = useProjectStore((s) => s.project);
   const viewMode = useProjectStore((s) => s.viewMode);
+  const levelView3D = useProjectStore((s) => s.levelView3D);
   const selection = useProjectStore((s) => s.selection);
   const setSelection = useProjectStore((s) => s.setSelection);
   const setViewMode = useProjectStore((s) => s.setViewMode);
+  const setLevelView3D = useProjectStore((s) => s.setLevelView3D);
   const updateSettings = useProjectStore((s) => s.updateSettings);
 
   const [noclip, setNoclip] = useState(false);
   const [pointerLocked, setPointerLocked] = useState(false);
   const [eyeHeight, setEyeHeight] = useState(1.65);
+  const [walkLevel, setWalkLevel] = useState<FloorLevel>('main');
 
   // Refs synced cleanly for animation loop without recreating WebGL context
   const projectRef = useRef(project);
   const viewModeRef = useRef(viewMode);
   const noclipRef = useRef(noclip);
   const eyeHeightRef = useRef(eyeHeight);
+  const walkFloorYRef = useRef(0);
+  const walkLevelRef = useRef<FloorLevel>('main');
   const setSelectionRef = useRef(setSelection);
 
   projectRef.current = project;
@@ -359,20 +399,37 @@ export const Scene3D: React.FC = () => {
             camera.position.z = nextZ;
           } else {
             const p = projectRef.current;
+            const curLevel: FloorLevel =
+              walkFloorYRef.current < BASEMENT_FLOOR_Y * 0.5 ? 'basement' : 'main';
+            const levelWalls = p.walls.filter((w) => normalizeLevel(w.level) === curLevel);
             const resolved = resolveWalkthroughCollision(
               camera.position.x,
               camera.position.z,
               nextX,
               nextZ,
               0.28,
-              p.walls,
+              levelWalls,
               p.openings,
             );
             camera.position.x = resolved.x;
             camera.position.z = resolved.z;
+
+            const elev = resolveWalkthroughFloorY(
+              resolved.x,
+              resolved.z,
+              walkFloorYRef.current,
+              p.stairs ?? [],
+            );
+            walkFloorYRef.current = elev.floorY;
+            const nextLevel: FloorLevel =
+              elev.floorY < BASEMENT_FLOOR_Y * 0.5 ? 'basement' : 'main';
+            if (nextLevel !== walkLevelRef.current) {
+              walkLevelRef.current = nextLevel;
+              setWalkLevel(nextLevel);
+            }
           }
         }
-        camera.position.y = eyeHeightRef.current;
+        camera.position.y = walkFloorYRef.current + eyeHeightRef.current;
       } else {
         controls.enabled = true;
         controls.update();
@@ -411,11 +468,14 @@ export const Scene3D: React.FC = () => {
     const refs = sceneRefs.current;
     if (!refs) return;
     if (viewMode === 'walkthrough' && !refs.enteredWalk) {
-      const rooms = projectRef.current.rooms;
+      walkFloorYRef.current = 0;
+      walkLevelRef.current = 'main';
+      setWalkLevel('main');
+      const mainRooms = projectRef.current.rooms.filter((r) => normalizeLevel(r.level) === 'main');
       const spawnRoom =
-        rooms.find((r) => r.name.toLowerCase().includes('entry')) ??
-        rooms.find((r) => r.name.toLowerCase().includes('living')) ??
-        rooms[0];
+        mainRooms.find((r) => r.name.toLowerCase().includes('entry')) ??
+        mainRooms.find((r) => r.name.toLowerCase().includes('living')) ??
+        mainRooms[0];
       const spawn = spawnRoom ? polygonCentroid(spawnRoom.polygon) : { x: 0, z: 6 };
       refs.camera.position.set(spawn.x, eyeHeightRef.current, spawn.z);
       // Aim toward living/kitchen heart
@@ -429,11 +489,19 @@ export const Scene3D: React.FC = () => {
         document.exitPointerLock();
       }
       refs.camera.position.set(16.5, 12.5, 20.5);
-      refs.controls.target.set(0, 1.1, 0);
+      refs.controls.target.set(0, levelView3D === 'basement' ? BASEMENT_FLOOR_Y + 0.9 : 1.1, 0);
       refs.controls.update();
       refs.enteredWalk = false;
     }
-  }, [viewMode]);
+  }, [levelView3D, viewMode]);
+
+  // Keep orbit focus centered vertically when toggling Basement cutaway view
+  useEffect(() => {
+    const refs = sceneRefs.current;
+    if (!refs || viewMode === 'walkthrough') return;
+    refs.controls.target.y = levelView3D === 'basement' ? BASEMENT_FLOOR_Y + 0.9 : 1.1;
+    refs.controls.update();
+  }, [levelView3D, viewMode]);
 
   // Update sun angle & sky mood
   useEffect(() => {
@@ -454,7 +522,7 @@ export const Scene3D: React.FC = () => {
     }
   }, [project.settings.sunTime, project.landscape.parcelBounds]);
 
-  // Rebuild synchronized 3D geometry whenever project, selection, or ceiling mode changes
+  // Rebuild synchronized 3D geometry whenever project, selection, viewMode, or levelView3D changes
   useEffect(() => {
     const refs = sceneRefs.current;
     if (!refs) return;
@@ -469,6 +537,11 @@ export const Scene3D: React.FC = () => {
     const parcelCx = (pb.minX + pb.maxX) * 0.5;
     const parcelCz = (pb.minZ + pb.maxZ) * 0.5;
     const maxSpan = Math.max(parcelW, parcelD);
+    const stairs = project.stairs ?? [];
+
+    const effectiveLevelView = viewMode === 'walkthrough' ? 'all' : levelView3D;
+    const showMain = effectiveLevelView !== 'basement';
+    const showBasement = effectiveLevelView !== 'main';
 
     refs.controls.maxDistance = Math.max(68, maxSpan * 1.85);
     if (refs.scene.fog instanceof THREE.Fog) {
@@ -483,72 +556,154 @@ export const Scene3D: React.FC = () => {
     refs.sunLight.shadow.camera.far = Math.max(120, maxSpan * 2.6);
     refs.sunLight.shadow.camera.updateProjectionMatrix();
 
-    // 1. Ground terrain plane (top sits at y = -0.14)
-    const groundMatDef = resolveMaterial(project, project.landscape.terrain.groundMaterialId);
-    const groundMat = getProceduralMaterial(groundMatDef, false);
-    const groundGeo = new THREE.PlaneGeometry(parcelW, parcelD);
-    groundGeo.rotateX(-Math.PI / 2);
-    applyFloorPlanarUVs(groundGeo, 3.2);
-    const groundMesh = new THREE.Mesh(groundGeo, groundMat);
-    groundMesh.position.set(parcelCx, -0.14, parcelCz);
-    groundMesh.receiveShadow = true;
-    worldGroup.add(groundMesh);
+    const parcelPoly: Point2D[] = [
+      { x: pb.minX, z: pb.minZ },
+      { x: pb.maxX, z: pb.minZ },
+      { x: pb.maxX, z: pb.maxZ },
+      { x: pb.minX, z: pb.maxZ },
+    ];
 
-    // Subtle extended horizon apron so edges don't float in void
-    const apronSize = Math.max(280, maxSpan * 4);
-    const apronGeo = new THREE.PlaneGeometry(apronSize, apronSize);
-    apronGeo.rotateX(-Math.PI / 2);
-    const apronMat = new THREE.MeshStandardMaterial({
-      color: '#5f734a',
-      roughness: 1,
-      metalness: 0,
-    });
-    const apron = new THREE.Mesh(apronGeo, apronMat);
-    apron.position.set(parcelCx, -0.16, parcelCz);
-    worldGroup.add(apron);
+    // 1. Ground terrain plane, extended horizon apron (with cutouts for basement/stairs), hardscapes & foliage
+    if (showMain) {
+      const groundHoles: Point2D[][] = [];
+      if (showBasement) {
+        for (const r of project.rooms) {
+          if (normalizeLevel(r.level) !== 'basement' || r.polygon.length < 3) continue;
+          const hole = insetPolygon(r.polygon, 0.04);
+          if (
+            polygonStrictlyInside(hole, parcelPoly, 0.05) &&
+            groundHoles.every((h) => polygonsDisjoint(hole, h, 0.02))
+          ) {
+            groundHoles.push(hole);
+          }
+        }
+        for (const st of stairs) {
+          const hole = getStairFootprintPolygon(st, 0.03);
+          if (
+            polygonStrictlyInside(hole, parcelPoly, 0.05) &&
+            groundHoles.every((h) => polygonsDisjoint(hole, h, 0.02))
+          ) {
+            groundHoles.push(hole);
+          }
+        }
+      }
 
-    // Parcel boundary edge frame
-    const borderGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(parcelW, 0.02, parcelD));
-    const borderLine = new THREE.LineSegments(
-      borderGeo,
-      new THREE.LineBasicMaterial({ color: '#e2e8f0', transparent: true, opacity: 0.45 }),
-    );
-    borderLine.position.set(parcelCx, -0.13, parcelCz);
-    worldGroup.add(borderLine);
+      const groundMatDef = resolveMaterial(project, project.landscape.terrain.groundMaterialId);
+      const groundMat = getProceduralMaterial(groundMatDef, false);
+      const groundGeo = createHorizontalPlaneGeometry(parcelPoly, 3.2, groundHoles);
+      const groundMesh = new THREE.Mesh(groundGeo, groundMat);
+      groundMesh.position.set(0, -0.14, 0);
+      groundMesh.receiveShadow = true;
+      worldGroup.add(groundMesh);
 
-    // 2. Hardscape slabs (bottom -0.14, thickness 0.10 -> top -0.04)
-    for (const hs of project.landscape.hardscapes) {
-      if (hs.polygon.length < 3) continue;
-      const matDef = resolveMaterial(project, hs.materialId);
-      const isSel = selection?.kind === 'hardscape' && selection.id === hs.id;
-      const mat = getProceduralMaterial(matDef, isSel);
-      const geo = createHorizontalSlabGeometry(hs.polygon, 0.1, matDef.textureScale ?? 1.6);
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.y = -0.14;
-      mesh.receiveShadow = true;
-      mesh.castShadow = false;
-      mesh.userData = { selection: { kind: 'hardscape', id: hs.id } };
-      worldGroup.add(mesh);
+      // Extended horizon apron with parcel cut out so nothing slices through basement/stairwell
+      const apronHalf = Math.max(280, maxSpan * 4) * 0.5;
+      const apronOuterPoly: Point2D[] = [
+        { x: parcelCx - apronHalf, z: parcelCz - apronHalf },
+        { x: parcelCx + apronHalf, z: parcelCz - apronHalf },
+        { x: parcelCx + apronHalf, z: parcelCz + apronHalf },
+        { x: parcelCx - apronHalf, z: parcelCz + apronHalf },
+      ];
+      const apronGeo = createHorizontalPlaneGeometry(apronOuterPoly, 12, [parcelPoly]);
+      const apronMat = new THREE.MeshStandardMaterial({
+        color: '#5f734a',
+        roughness: 1,
+        metalness: 0,
+      });
+      const apron = new THREE.Mesh(apronGeo, apronMat);
+      apron.position.set(0, -0.16, 0);
+      worldGroup.add(apron);
+
+      // Parcel boundary edge frame
+      const borderGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(parcelW, 0.02, parcelD));
+      const borderLine = new THREE.LineSegments(
+        borderGeo,
+        new THREE.LineBasicMaterial({ color: '#e2e8f0', transparent: true, opacity: 0.45 }),
+      );
+      borderLine.position.set(parcelCx, -0.13, parcelCz);
+      worldGroup.add(borderLine);
+
+      // Hardscape slabs (bottom -0.14, thickness 0.10 -> top -0.04)
+      for (const hs of project.landscape.hardscapes) {
+        if (hs.polygon.length < 3) continue;
+        const matDef = resolveMaterial(project, hs.materialId);
+        const isSel = selection?.kind === 'hardscape' && selection.id === hs.id;
+        const mat = getProceduralMaterial(matDef, isSel);
+        const geo = createHorizontalSlabGeometry(hs.polygon, 0.1, matDef.textureScale ?? 1.6);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.y = -0.14;
+        mesh.receiveShadow = true;
+        mesh.castShadow = false;
+        mesh.userData = { selection: { kind: 'hardscape', id: hs.id } };
+        worldGroup.add(mesh);
+      }
+
+      // Foliage & outbuildings
+      for (const item of project.landscape.foliage) {
+        const isSel = selection?.kind === 'foliage' && selection.id === item.id;
+        worldGroup.add(buildAssetMesh(item, 'foliage', isSel));
+      }
+    } else {
+      // Faint reference wireframe of main-floor walls at y = 0 when in Basement cutaway view
+      const refPts: THREE.Vector3[] = [];
+      for (const w of project.walls) {
+        if (normalizeLevel(w.level) !== 'main') continue;
+        refPts.push(new THREE.Vector3(w.start.x, 0, w.start.z));
+        refPts.push(new THREE.Vector3(w.end.x, 0, w.end.z));
+      }
+      if (refPts.length > 0) {
+        const refGeo = new THREE.BufferGeometry().setFromPoints(refPts);
+        const refLines = new THREE.LineSegments(
+          refGeo,
+          new THREE.LineBasicMaterial({ color: '#94a3b8', transparent: true, opacity: 0.28 }),
+        );
+        worldGroup.add(refLines);
+      }
     }
 
-    // 3. Room floor slabs (bottom -0.14, thickness 0.14 -> top exactly y = 0.0!)
+    // 2. Room floor slabs (main top at y = 0.0 with stairwell cutouts; basement top at BASEMENT_FLOOR_Y)
     const showCeilings = project.settings.showCeilings || viewMode === 'walkthrough';
-    const ceilHeight = project.walls[0]?.height ?? 2.7432;
+    const ceilHeight =
+      project.walls.find((w) => normalizeLevel(w.level) === 'main')?.height ?? 2.7432;
     const ceilMat = getProceduralMaterial(DEFAULT_CEILING_MATERIAL, false);
 
     for (const room of project.rooms) {
       if (room.polygon.length < 3) continue;
+      const roomLevel = normalizeLevel(room.level);
+      if (roomLevel === 'main' && !showMain) continue;
+      if (roomLevel === 'basement' && !showBasement) continue;
+
       const floorMatDef = resolveMaterial(project, room.floorMaterialId);
       const isSel = selection?.kind === 'room' && selection.id === room.id;
       const floorMat = getProceduralMaterial(floorMatDef, isSel);
-      const slabGeo = createHorizontalSlabGeometry(room.polygon, 0.14, floorMatDef.textureScale ?? 1.6);
+
+      const stairHoles: Point2D[][] = [];
+      if (roomLevel === 'main') {
+        for (const st of stairs) {
+          const fitted = fitHoleInsidePolygon(
+            getStairFootprintPolygon(st, 0.02),
+            room.polygon,
+            0.02,
+          );
+          if (fitted && stairHoles.every((h) => polygonsDisjoint(fitted, h, 0.02))) {
+            stairHoles.push(fitted);
+          }
+        }
+      }
+
+      const slabGeo = createHorizontalSlabGeometry(
+        room.polygon,
+        0.14,
+        floorMatDef.textureScale ?? 1.6,
+        stairHoles,
+      );
       const slabMesh = new THREE.Mesh(slabGeo, floorMat);
-      slabMesh.position.y = -0.14 + (room.elevation ?? 0);
+      slabMesh.position.y = getLevelElevation(roomLevel) - 0.14 + (room.elevation ?? 0);
       slabMesh.receiveShadow = true;
       slabMesh.userData = { selection: { kind: 'room', id: room.id } };
       worldGroup.add(slabMesh);
 
-      if (showCeilings) {
+      if (roomLevel === 'main' && showCeilings) {
         const ceilGeo = createHorizontalSlabGeometry(room.polygon, 0.08, 2.0);
         const ceilMesh = new THREE.Mesh(ceilGeo, ceilMat);
         ceilMesh.position.y = ceilHeight + (room.elevation ?? 0);
@@ -558,11 +713,15 @@ export const Scene3D: React.FC = () => {
       }
     }
 
-    // 4. Walls + parametric openings with deterministic butt-joint corners
+    // 3. Walls + parametric openings (joins isolated per level)
     const joinAdjustments = computeWallJoinAdjustments(project.walls);
     const selectedOpeningId = selection?.kind === 'opening' ? selection.id : null;
 
     for (const wall of project.walls) {
+      const wallLevel = normalizeLevel(wall.level);
+      if (wallLevel === 'main' && !showMain) continue;
+      if (wallLevel === 'basement' && !showBasement) continue;
+
       const wallOpenings = project.openings.filter((o) => o.wallId === wall.id);
       const isWallSel = selection?.kind === 'wall' && selection.id === wall.id;
       const wallGroup = buildWallGroup(
@@ -576,16 +735,32 @@ export const Scene3D: React.FC = () => {
       worldGroup.add(wallGroup);
     }
 
-    // 5. Decor & Foliage
+    // 4. Staircases connecting Main Floor ↔ Basement
+    for (const stair of stairs) {
+      const isSel = selection?.kind === 'stair' && selection.id === stair.id;
+      worldGroup.add(buildStairGroup(stair, isSel));
+    }
+
+    // 5. Decor filtered by visible level(s)
     for (const item of project.decor) {
+      const itemLevel = normalizeLevel(item.level);
+      if (itemLevel === 'main' && !showMain) continue;
+      if (itemLevel === 'basement' && !showBasement) continue;
       const isSel = selection?.kind === 'decor' && selection.id === item.id;
       worldGroup.add(buildAssetMesh(item, 'decor', isSel));
     }
-    for (const item of project.landscape.foliage) {
-      const isSel = selection?.kind === 'foliage' && selection.id === item.id;
-      worldGroup.add(buildAssetMesh(item, 'foliage', isSel));
+
+    // 6. Warm interior basement fill lighting (up to 4 rooms) so downstairs stays bright
+    if (showBasement) {
+      const basementRooms = project.rooms.filter((r) => normalizeLevel(r.level) === 'basement');
+      for (const room of basementRooms.slice(0, 4)) {
+        const c = polygonCentroid(room.polygon);
+        const ptLight = new THREE.PointLight('#fff4e4', 1.35, 16, 1.4);
+        ptLight.position.set(c.x, BASEMENT_FLOOR_Y + 2.25, c.z);
+        worldGroup.add(ptLight);
+      }
     }
-  }, [project, selection, viewMode]);
+  }, [levelView3D, project, selection, viewMode]);
 
   const togglePointerLock = () => {
     const canvas = sceneRefs.current?.renderer.domElement;
@@ -597,19 +772,66 @@ export const Scene3D: React.FC = () => {
     }
   };
 
+  const hasBasement =
+    project.rooms.some((r) => normalizeLevel(r.level) === 'basement') ||
+    project.walls.some((w) => normalizeLevel(w.level) === 'basement') ||
+    (project.stairs?.length ?? 0) > 0;
+
+  const teleportWalkLevel = (target: FloorLevel) => {
+    const refs = sceneRefs.current;
+    if (!refs) return;
+    const roomsOnTarget = project.rooms.filter((r) => normalizeLevel(r.level) === target);
+    const preferred =
+      target === 'main'
+        ? (roomsOnTarget.find((r) => r.name.toLowerCase().includes('entry')) ??
+          roomsOnTarget.find((r) => r.name.toLowerCase().includes('living')) ??
+          roomsOnTarget[0])
+        : roomsOnTarget[0];
+    const stairFallback = project.stairs?.[0]?.position;
+    const dest = preferred ? polygonCentroid(preferred.polygon) : stairFallback ?? { x: 0, z: 0 };
+    const nextFloorY = getLevelElevation(target);
+    walkFloorYRef.current = nextFloorY;
+    walkLevelRef.current = target;
+    setWalkLevel(target);
+    refs.camera.position.set(dest.x, nextFloorY + eyeHeightRef.current, dest.z);
+  };
+
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#1b2430]">
       <div ref={containerRef} className="h-full w-full" />
 
       {/* Top-left subtle Orbit controls overlay */}
       {viewMode !== 'walkthrough' && (
-        <div className="pointer-events-auto absolute left-3 top-3 flex items-center gap-1.5 rounded-lg border border-studio-border/80 bg-studio-bar/85 px-2.5 py-1.5 text-[11px] text-studio-muted shadow-lg backdrop-blur-sm">
-          <span>Drag: Orbit</span>
-          <span className="text-studio-border">·</span>
-          <span>Right-drag: Pan</span>
-          <span className="text-studio-border">·</span>
+        <div className="pointer-events-auto absolute left-3 top-3 flex flex-wrap items-center gap-1.5 rounded-lg border border-studio-border/80 bg-studio-bar/85 px-2.5 py-1.5 text-[11px] text-studio-muted shadow-lg backdrop-blur-sm">
+          <span className="hidden sm:inline">Drag: Orbit</span>
+          <span className="hidden text-studio-border sm:inline">·</span>
+          <span className="hidden sm:inline">Right-drag: Pan</span>
+          <span className="hidden text-studio-border sm:inline">·</span>
           <span>Click: Select</span>
           <div className="mx-1 h-3.5 w-px bg-studio-border" />
+          <div className="flex items-center gap-0.5 rounded bg-studio-panel p-0.5">
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'main', label: 'Main' },
+                { id: 'basement', label: 'Basement' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setLevelView3D(opt.id)}
+                className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                  levelView3D === opt.id
+                    ? 'bg-blueprint-500 text-white'
+                    : 'text-studio-muted hover:text-studio-text'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <div className="mx-0.5 h-3.5 w-px bg-studio-border" />
           <button
             type="button"
             onClick={() => updateSettings({ showCeilings: !project.settings.showCeilings })}
@@ -632,6 +854,27 @@ export const Scene3D: React.FC = () => {
             <Footprints className="h-4 w-4" />
             <span className="font-semibold">Walkthrough</span>
           </div>
+          {hasBasement && (
+            <>
+              <div className="h-4 w-px bg-studio-border" />
+              <div className="flex items-center gap-0.5 rounded-md bg-studio-card p-0.5">
+                {(['main', 'basement'] as const).map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => teleportWalkLevel(lvl)}
+                    className={`rounded px-2 py-0.5 text-[10px] font-semibold capitalize transition-colors ${
+                      walkLevel === lvl
+                        ? 'bg-blueprint-500 text-white'
+                        : 'text-studio-muted hover:text-studio-text'
+                    }`}
+                  >
+                    {lvl}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           <div className="h-4 w-px bg-studio-border" />
           <span className="text-[11px] text-studio-muted">
             WASD/Arrows move · Drag look · Q/E height ({formatLength(eyeHeight, project.units)})

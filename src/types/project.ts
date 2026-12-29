@@ -36,6 +36,10 @@ export interface MaterialDefinition {
   accentColor?: string;
 }
 
+export type FloorLevel = 'main' | 'basement';
+export type LevelView3D = 'all' | 'main' | 'basement';
+export type StairRailingMode = 'both' | 'left' | 'right' | 'none';
+
 export interface Wall {
   id: string;
   start: Point2D;
@@ -45,6 +49,7 @@ export interface Wall {
   interiorPaintId: string;
   exteriorPaintId: string;
   trimId: string;
+  level?: FloorLevel;
 }
 
 export type OpeningType = 'door' | 'window';
@@ -79,6 +84,18 @@ export interface Room {
   floorMaterialId: string;
   ceilingMaterialId?: string;
   elevation?: number;
+  level?: FloorLevel;
+}
+
+export interface Staircase {
+  id: string;
+  position: Point2D;
+  width: number;
+  length: number;
+  rotationY: number;
+  railings: StairRailingMode;
+  topGuardrail: boolean;
+  colorOverride?: string;
 }
 
 export interface Hardscape {
@@ -100,6 +117,7 @@ export interface PlacedItem {
   scale: number;
   snapTarget: SnapTarget;
   colorOverride?: string;
+  level?: FloorLevel;
 }
 
 export interface ParcelBounds {
@@ -146,6 +164,7 @@ export interface ProjectData {
   walls: Wall[];
   openings: Opening[];
   rooms: Room[];
+  stairs?: Staircase[];
   landscape: Landscape;
   decor: PlacedItem[];
 }
@@ -158,6 +177,7 @@ export type EditorTool =
   | 'door'
   | 'window'
   | 'room'
+  | 'stair'
   | 'hardscape'
   | 'place-decor'
   | 'place-foliage';
@@ -170,6 +190,7 @@ export type SelectionKind =
   | 'wall'
   | 'opening'
   | 'room'
+  | 'stair'
   | 'hardscape'
   | 'decor'
   | 'foliage';

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { resolveMaterial } from '../data/catalog';
 import type { Opening, ProjectData, Wall } from '../types/project';
 import {
+  getLevelElevation,
   splitWallSegments,
   wallAngle,
   wallLength,
@@ -82,7 +83,7 @@ export function buildWallGroup(
   const originX = wall.start.x - ux * extendStart;
   const originZ = wall.start.z - uz * extendStart;
 
-  group.position.set(originX, 0, originZ);
+  group.position.set(originX, getLevelElevation(wall.level), originZ);
   group.rotation.y = wallAngle(wall);
 
   // Shift openings into adjusted local coordinates
