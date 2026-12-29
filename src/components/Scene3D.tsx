@@ -41,7 +41,10 @@ function createHorizontalSlabGeometry(
   return geo;
 }
 
-function computeSunEnvironment(hours: number): {
+function computeSunEnvironment(
+  hours: number,
+  maxSpan = 30,
+): {
   position: THREE.Vector3;
   sunColor: THREE.Color;
   sunIntensity: number;
@@ -56,8 +59,8 @@ function computeSunEnvironment(hours: number): {
   const elevAngle = Math.sin(t * Math.PI); // 0 at dawn/dusk, 1 at solar noon
   const azimuth = (t - 0.5) * Math.PI * 1.15;
 
-  const dist = 36;
-  const y = Math.max(2.5, elevAngle * 34);
+  const dist = Math.max(36, maxSpan * 0.72);
+  const y = Math.max(4, elevAngle * dist * 0.94);
   const horiz = Math.cos(Math.asin(Math.min(0.95, y / dist))) * dist;
   const x = Math.sin(azimuth) * horiz;
   const z = Math.cos(azimuth) * horiz * 0.78;
@@ -148,7 +151,7 @@ export const Scene3D: React.FC = () => {
     scene.background = new THREE.Color('#c7dcf0');
     scene.fog = new THREE.Fog('#c7dcf0', 55, 130);
 
-    const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 220);
+    const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 900);
     camera.position.set(16.5, 12.5, 20.5);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -347,7 +350,7 @@ export const Scene3D: React.FC = () => {
 
         if (moveVec.lengthSq() > 0) {
           moveVec.normalize();
-          const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 6.2 : 3.4;
+          const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 8.5 : 3.4;
           const nextX = camera.position.x + moveVec.x * speed * dt;
           const nextZ = camera.position.z + moveVec.z * speed * dt;
 
@@ -436,7 +439,9 @@ export const Scene3D: React.FC = () => {
   useEffect(() => {
     const refs = sceneRefs.current;
     if (!refs) return;
-    const env = computeSunEnvironment(project.settings.sunTime);
+    const pb = project.landscape.parcelBounds;
+    const maxSpan = Math.max(pb.maxX - pb.minX, pb.maxZ - pb.minZ);
+    const env = computeSunEnvironment(project.settings.sunTime, maxSpan);
     refs.sunLight.position.copy(env.position);
     refs.sunLight.color.copy(env.sunColor);
     refs.sunLight.intensity = env.sunIntensity;
@@ -447,7 +452,7 @@ export const Scene3D: React.FC = () => {
     if (refs.scene.fog instanceof THREE.Fog) {
       refs.scene.fog.color.copy(env.skyColor);
     }
-  }, [project.settings.sunTime]);
+  }, [project.settings.sunTime, project.landscape.parcelBounds]);
 
   // Rebuild synchronized 3D geometry whenever project, selection, or ceiling mode changes
   useEffect(() => {
@@ -463,6 +468,20 @@ export const Scene3D: React.FC = () => {
     const parcelD = Math.max(12, pb.maxZ - pb.minZ);
     const parcelCx = (pb.minX + pb.maxX) * 0.5;
     const parcelCz = (pb.minZ + pb.maxZ) * 0.5;
+    const maxSpan = Math.max(parcelW, parcelD);
+
+    refs.controls.maxDistance = Math.max(68, maxSpan * 1.85);
+    if (refs.scene.fog instanceof THREE.Fog) {
+      refs.scene.fog.near = Math.max(65, maxSpan * 1.35);
+      refs.scene.fog.far = Math.max(190, maxSpan * 3.8);
+    }
+    const shadowExtent = Math.min(115, Math.max(24, maxSpan * 0.58));
+    refs.sunLight.shadow.camera.left = -shadowExtent;
+    refs.sunLight.shadow.camera.right = shadowExtent;
+    refs.sunLight.shadow.camera.top = shadowExtent;
+    refs.sunLight.shadow.camera.bottom = -shadowExtent;
+    refs.sunLight.shadow.camera.far = Math.max(120, maxSpan * 2.6);
+    refs.sunLight.shadow.camera.updateProjectionMatrix();
 
     // 1. Ground terrain plane (top sits at y = -0.14)
     const groundMatDef = resolveMaterial(project, project.landscape.terrain.groundMaterialId);
@@ -476,7 +495,8 @@ export const Scene3D: React.FC = () => {
     worldGroup.add(groundMesh);
 
     // Subtle extended horizon apron so edges don't float in void
-    const apronGeo = new THREE.PlaneGeometry(240, 240);
+    const apronSize = Math.max(280, maxSpan * 4);
+    const apronGeo = new THREE.PlaneGeometry(apronSize, apronSize);
     apronGeo.rotateX(-Math.PI / 2);
     const apronMat = new THREE.MeshStandardMaterial({
       color: '#5f734a',

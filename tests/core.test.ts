@@ -3,6 +3,8 @@ import { describe, it } from 'node:test';
 import {
   BUILTIN_MATERIALS,
   DECOR_CATALOG,
+  FOLIAGE_CATALOG,
+  HARDSCAPE_PRESETS,
   findSurfaceElevationAt,
   getAssetMeta,
   resolveMaterial,
@@ -22,8 +24,12 @@ import {
 } from '../src/utils/geometry';
 import { validateAndNormalizeProject } from '../src/utils/projectIO';
 import {
+  LOT_SIZE_PRESETS,
+  MAX_PARCEL_AREA_SQM,
   formatArea,
   formatLength,
+  formatLotAcresShort,
+  formatLotArea,
   formatShortLength,
   formatSunTime,
   fromDisplayValue,
@@ -69,6 +75,23 @@ describe('units', () => {
     assert.equal(formatSunTime(10.5), '10:30 AM');
     assert.equal(formatSunTime(12), '12:00 PM');
     assert.equal(formatSunTime(18.25), '6:15 PM');
+  });
+
+  it('formats lot areas and enforces 5-acre preset bounds', () => {
+    assert.equal(LOT_SIZE_PRESETS.length, 6);
+    const maxPreset = LOT_SIZE_PRESETS[LOT_SIZE_PRESETS.length - 1];
+    assert.equal(maxPreset.label, '5 ac (Max)');
+    assert.ok(maxPreset.widthMeters * maxPreset.depthMeters <= MAX_PARCEL_AREA_SQM + 1);
+    for (const preset of LOT_SIZE_PRESETS) {
+      assert.ok(preset.widthMeters > 0 && preset.depthMeters > 0);
+      assert.ok(preset.widthMeters * preset.depthMeters <= MAX_PARCEL_AREA_SQM + 1);
+    }
+
+    assert.equal(formatLotAcresShort(4046.8564224, 'imperial'), '1.00 ac');
+    assert.equal(formatLotAcresShort(10000, 'metric'), '1.00 ha');
+    assert.match(formatLotArea(4046.8564224, 'imperial'), /^1\.00 ac \(43,560 sq ft\)$/);
+    assert.match(formatLotArea(10000, 'metric'), /^1\.00 ha \(10,000 m²\)$/);
+    assert.equal(formatLotArea(250, 'imperial'), '2,691 sq ft');
   });
 });
 
@@ -177,6 +200,26 @@ describe('geometry', () => {
     // Walking through doorway center at x = 0 passes cleanly to z = -0.5
     const passed = resolveWalkthroughCollision(0, 0.5, 0, -0.5, 0.28, [wall], [door]);
     assert.ok(Math.abs(passed.z - -0.5) < 1e-4, `Expected unobstructed passage, got z=${passed.z}`);
+
+    // Closed garage door blocks walkthrough passage; open garage door allows passage
+    const garageClosed = {
+      ...door,
+      id: 'g-closed',
+      width: 2.74,
+      doorStyle: 'garage' as const,
+      doorOpen: false,
+    };
+    const blockedGarage = resolveWalkthroughCollision(0, 0.6, 0, 0.1, 0.28, [wall], [garageClosed]);
+    assert.ok(blockedGarage.z >= 0.35, `Expected closed garage door to block, got z=${blockedGarage.z}`);
+
+    const garageOpen = { ...garageClosed, id: 'g-open', doorOpen: true };
+    const passedGarage = resolveWalkthroughCollision(0, 0.5, 0, -0.5, 0.28, [wall], [garageOpen]);
+    assert.ok(Math.abs(passedGarage.z - -0.5) < 1e-4, `Expected open garage door to pass, got z=${passedGarage.z}`);
+
+    // Sliding glass door permits passage
+    const slidingDoor = { ...door, id: 'slide', width: 1.83, doorStyle: 'sliding' as const };
+    const passedSlide = resolveWalkthroughCollision(0, 0.5, 0, -0.5, 0.28, [wall], [slidingDoor]);
+    assert.ok(Math.abs(passedSlide.z - -0.5) < 1e-4, `Expected sliding door to pass, got z=${passedSlide.z}`);
   });
 
   it('clamps opening offsets inside wall bounds', () => {
@@ -282,6 +325,54 @@ describe('samplePlan and projectIO', () => {
     assert.equal(findSurfaceElevationAt(5.5, 0, items), null);
     assert.equal(findSurfaceElevationAt(0, 4, items), 0.923);
     assert.equal(findSurfaceElevationAt(20, 20, items), null);
+  });
+
+  it('includes workshop/garage decor, outbuildings, grills, water/gardens, and new hardscapes', () => {
+    const newDecor: Array<[string, string]> = [
+      ['living-tv-console', 'living'],
+      ['living-fireplace', 'living'],
+      ['bed-dresser', 'bedroom'],
+      ['shop-workbench', 'workshop'],
+      ['shop-tool-chest', 'workshop'],
+      ['shop-rack', 'workshop'],
+      ['shop-table-saw', 'workshop'],
+      ['garage-car', 'workshop'],
+      ['garden-potting-bench', 'workshop'],
+    ];
+    for (const [id, group] of newDecor) {
+      assert.ok(DECOR_CATALOG.some((i) => i.id === id), `Missing decor ${id}`);
+      const meta = getAssetMeta(id);
+      assert.ok(meta, `getAssetMeta failed for ${id}`);
+      assert.equal(meta.roomGroup, group, `${id} should have roomGroup ${group}`);
+    }
+
+    const newLandscape: Array<[string, string]> = [
+      ['out-garage', 'structures'],
+      ['out-shed', 'structures'],
+      ['out-greenhouse', 'structures'],
+      ['out-pergola', 'structures'],
+      ['out-porch', 'structures'],
+      ['outdoor-gas-grill', 'grills'],
+      ['outdoor-offset-smoker', 'grills'],
+      ['outdoor-kamado', 'grills'],
+      ['outdoor-picnic-table', 'grills'],
+      ['outdoor-firepit', 'grills'],
+      ['water-pond', 'water-garden'],
+      ['water-stream', 'water-garden'],
+      ['rock-boulders', 'water-garden'],
+      ['garden-raised-bed', 'water-garden'],
+      ['garden-flower-bed', 'water-garden'],
+      ['tree-pine', 'plants'],
+    ];
+    for (const [id, group] of newLandscape) {
+      assert.ok(FOLIAGE_CATALOG.some((i) => i.id === id), `Missing landscape item ${id}`);
+      const meta = getAssetMeta(id);
+      assert.ok(meta, `getAssetMeta failed for ${id}`);
+      assert.equal(meta.landscapeGroup, group, `${id} should have landscapeGroup ${group}`);
+    }
+
+    assert.ok(HARDSCAPE_PRESETS.some((p) => p.id === 'hardscape-water'));
+    assert.ok(HARDSCAPE_PRESETS.some((p) => p.id === 'hardscape-mulch'));
   });
 
   it('generates a fully valid sample project with clockwise exterior walls', () => {

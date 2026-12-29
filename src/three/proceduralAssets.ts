@@ -719,6 +719,637 @@ export function buildAssetMesh(
       break;
     }
 
+    // === Room & Workshop Decor ===
+    case 'living-tv-console': {
+      addBox(group, 1.8, 0.44, 0.45, 0, 0.34, 0, accentMat);
+      for (const lx of [-0.78, 0.78]) {
+        for (const lz of [-0.16, 0.16]) {
+          addBox(group, 0.05, 0.12, 0.05, lx, 0.06, lz, steelMat);
+        }
+      }
+      // Subtle cabinet door reveals
+      for (const sx of [-0.3, 0.3]) {
+        addBox(group, 0.008, 0.38, 0.012, sx, 0.34, 0.228, darkWood);
+      }
+      // Mounted flat-screen TV
+      addBox(group, 1.24, 0.7, 0.04, 0, 0.96, -0.06, stdMat('#111827', 0.28, 0.35));
+      addBox(group, 0.26, 0.08, 0.04, 0, 0.6, -0.06, steelMat);
+      addBox(group, 0.56, 0.025, 0.22, 0, 0.57, -0.04, steelMat);
+      break;
+    }
+
+    case 'living-fireplace': {
+      const stoneMat = stdMat(accent, 0.88);
+      const fireboxMat = stdMat('#1c2026', 0.92);
+      const emberMat = new THREE.MeshStandardMaterial({
+        color: '#f97316',
+        emissive: new THREE.Color('#ea580c'),
+        emissiveIntensity: 0.75,
+        roughness: 0.6,
+      });
+      // Raised hearth & stone surround
+      addBox(group, 1.62, 0.1, 0.6, 0, 0.05, 0.03, stoneMat);
+      addBox(group, 1.52, 1.06, 0.5, 0, 0.63, -0.02, stoneMat);
+      // Recessed dark firebox + glowing embers
+      addBox(group, 0.92, 0.62, 0.18, 0, 0.44, 0.16, fireboxMat);
+      addBox(group, 0.56, 0.1, 0.14, 0, 0.16, 0.16, emberMat);
+      addBox(group, 0.52, 0.07, 0.07, 0, 0.22, 0.16, darkWood);
+      // Timber mantel shelf
+      addBox(group, 1.68, 0.08, 0.56, 0, 1.2, 0, oakWood);
+      break;
+    }
+
+    case 'bed-dresser': {
+      const chrome = stdMat('#c4b491', 0.28, 0.78);
+      addBox(group, 1.42, 0.72, 0.5, 0, 0.48, 0, accentMat);
+      addBox(group, 1.46, 0.04, 0.52, 0, 0.86, 0, darkWood);
+      for (const lx of [-0.62, 0.62]) {
+        for (const lz of [-0.18, 0.18]) {
+          addBox(group, 0.05, 0.12, 0.05, lx, 0.06, lz, darkWood);
+        }
+      }
+      // 6 drawers (2 columns × 3 rows)
+      addBox(group, 0.01, 0.66, 0.015, 0, 0.48, 0.252, darkWood);
+      for (const ry of [0.28, 0.48, 0.68]) {
+        addBox(group, 1.38, 0.008, 0.014, 0, ry - 0.1, 0.252, darkWood);
+        addBox(group, 0.12, 0.018, 0.024, -0.35, ry, 0.26, chrome);
+        addBox(group, 0.12, 0.018, 0.024, 0.35, ry, 0.26, chrome);
+      }
+      break;
+    }
+
+    case 'shop-workbench': {
+      const benchFrame = stdMat('#334155', 0.5, 0.65);
+      // Heavy steel legs & lower shelf
+      for (const lx of [-0.84, 0.84]) {
+        for (const lz of [-0.3, 0.3]) {
+          addBox(group, 0.06, 0.84, 0.06, lx, 0.42, lz, benchFrame);
+        }
+      }
+      addBox(group, 1.72, 0.04, 0.62, 0, 0.2, 0, benchFrame);
+      // Butcher-block top (y = 0.90) + rear pegboard riser
+      addBox(group, 1.84, 0.06, 0.72, 0, 0.87, 0, accentMat);
+      addBox(group, 1.82, 0.6, 0.03, 0, 1.22, -0.34, stdMat('#64748b', 0.75));
+      addBox(group, 1.84, 0.03, 0.14, 0, 1.52, -0.29, benchFrame);
+      // Bench vise
+      addBox(group, 0.14, 0.12, 0.18, 0.72, 0.96, 0.26, stdMat('#1d4ed8', 0.45, 0.5));
+      break;
+    }
+
+    case 'shop-tool-chest': {
+      const chrome = stdMat('#cbd5e1', 0.24, 0.86);
+      const bodyMat = stdMat(accent, 0.35, 0.42);
+      // Caster wheels
+      for (const wx of [-0.4, 0.4]) {
+        for (const wz of [-0.18, 0.18]) {
+          const wheel = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.055, 0.055, 0.04, 12),
+            stdMat('#111827', 0.9),
+          );
+          wheel.rotation.z = Math.PI / 2;
+          wheel.position.set(wx, 0.055, wz);
+          group.add(wheel);
+        }
+      }
+      addBox(group, 0.96, 0.86, 0.52, 0, 0.54, 0, bodyMat);
+      addBox(group, 0.98, 0.04, 0.54, 0, 0.99, 0, oakWood);
+      // 5 wide drawers + aluminum pulls
+      for (let i = 0; i < 5; i++) {
+        const dy = 0.24 + i * 0.155;
+        addBox(group, 0.86, 0.008, 0.015, 0, dy - 0.07, 0.264, stdMat('#1f242c', 0.6));
+        addBox(group, 0.72, 0.022, 0.024, 0, dy + 0.01, 0.272, chrome);
+      }
+      break;
+    }
+
+    case 'shop-rack': {
+      const frameMat = stdMat(accent, 0.45, 0.68);
+      for (const lx of [-0.73, 0.73]) {
+        for (const lz of [-0.25, 0.25]) {
+          addBox(group, 0.045, 1.98, 0.045, lx, 0.99, lz, frameMat);
+        }
+      }
+      for (const sy of [0.16, 0.72, 1.28, 1.84]) {
+        addBox(group, 1.52, 0.035, 0.56, 0, sy, 0, oakWood);
+      }
+      // Storage totes
+      addBox(group, 0.46, 0.34, 0.42, -0.4, 0.35, 0, stdMat('#1e293b', 0.6));
+      addBox(group, 0.46, 0.34, 0.42, 0.35, 0.35, 0, stdMat('#ca8a04', 0.6));
+      addBox(group, 0.44, 0.3, 0.38, -0.1, 0.89, 0, stdMat('#475569', 0.65));
+      break;
+    }
+
+    case 'shop-table-saw': {
+      const castIron = stdMat('#334155', 0.36, 0.72);
+      addBox(group, 0.66, 0.84, 0.66, -0.08, 0.42, 0, stdMat(accent, 0.48, 0.55));
+      addBox(group, 1.12, 0.05, 0.86, 0, 0.865, 0, castIron);
+      // Rip fence & blade slot
+      addBox(group, 0.045, 0.09, 0.86, 0.2, 0.93, 0, stdMat('#e2e8f0', 0.3, 0.75));
+      addBox(group, 0.015, 0.08, 0.22, -0.08, 0.92, 0, stdMat('#cbd5e1', 0.2, 0.9));
+      break;
+    }
+
+    case 'garage-car': {
+      const bodyMat = stdMat(accent, 0.32, 0.48);
+      const glassMat = stdMat('#1e293b', 0.14, 0.55);
+      const tireMat = stdMat('#111827', 0.92);
+      const rimMat = stdMat('#cbd5e1', 0.25, 0.82);
+      // Lower chassis
+      addBox(group, 4.65, 0.62, 1.88, 0, 0.56, 0, bodyMat);
+      // Upper cabin greenhouse
+      addBox(group, 2.55, 0.56, 1.64, -0.15, 1.15, 0, bodyMat);
+      addBox(group, 2.48, 0.42, 1.68, -0.15, 1.13, 0, glassMat);
+      // Headlights & taillights
+      addBox(group, 0.08, 0.14, 0.42, 2.31, 0.64, -0.62, stdMat('#fef08a', 0.2));
+      addBox(group, 0.08, 0.14, 0.42, 2.31, 0.64, 0.62, stdMat('#fef08a', 0.2));
+      addBox(group, 0.08, 0.14, 0.42, -2.31, 0.66, -0.62, stdMat('#dc2626', 0.25));
+      addBox(group, 0.08, 0.14, 0.42, -2.31, 0.66, 0.62, stdMat('#dc2626', 0.25));
+      // 4 wheels
+      for (const wx of [-1.42, 1.42]) {
+        for (const wz of [-0.9, 0.9]) {
+          const tire = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.36, 0.36, 0.24, 16),
+            tireMat,
+          );
+          tire.rotation.x = Math.PI / 2;
+          tire.position.set(wx, 0.36, wz);
+          tire.castShadow = true;
+          group.add(tire);
+          const rim = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.2, 0.2, 0.26, 12),
+            rimMat,
+          );
+          rim.rotation.x = Math.PI / 2;
+          rim.position.set(wx, 0.36, wz);
+          group.add(rim);
+        }
+      }
+      break;
+    }
+
+    case 'garden-potting-bench': {
+      for (const lx of [-0.62, 0.62]) {
+        for (const lz of [-0.26, 0.26]) {
+          addBox(group, 0.055, 0.84, 0.055, lx, 0.42, lz, accentMat);
+        }
+      }
+      addBox(group, 1.28, 0.035, 0.56, 0, 0.22, 0, accentMat);
+      addBox(group, 1.35, 0.045, 0.62, 0, 0.858, 0, accentMat);
+      addBox(group, 1.35, 0.5, 0.03, 0, 1.12, -0.295, accentMat);
+      addBox(group, 1.35, 0.03, 0.16, 0, 1.37, -0.23, accentMat);
+      // Terracotta pots
+      for (const px of [-0.36, -0.14]) {
+        const pot = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.08, 0.055, 0.14, 10),
+          stdMat('#b45309', 0.82),
+        );
+        pot.position.set(px, 0.95, 0.06);
+        group.add(pot);
+      }
+      break;
+    }
+
+    // === Outdoor Structures ===
+    case 'out-garage': {
+      const siding = stdMat(accent, 0.78);
+      const roofMat = stdMat('#424a54', 0.85);
+      const bayDoor = stdMat('#f1f0ec', 0.48);
+      const trim = stdMat('#f8fafc', 0.42);
+      // Concrete slab
+      addBox(group, 7.6, 0.14, 7.0, 0, -0.02, 0, stdMat('#aeb4ba', 0.88));
+      // Walls shell
+      addBox(group, 7.3, 2.7, 6.7, 0, 1.4, 0, siding);
+      // Two front garage bay doors (+Z face)
+      for (const bx of [-1.85, 1.85]) {
+        addBox(group, 2.74, 2.15, 0.08, bx, 1.13, 3.36, bayDoor);
+        for (const gy of [0.58, 1.12, 1.66]) {
+          addBox(group, 2.7, 0.03, 0.1, bx, gy, 3.37, stdMat('#cbd5e1', 0.55));
+        }
+        // Top lite windows
+        for (const wx of [-0.95, -0.32, 0.32, 0.95]) {
+          addBox(group, 0.46, 0.26, 0.11, bx + wx, 1.92, 3.37, stdMat('#93c5fd', 0.18, 0.2));
+        }
+      }
+      // Corner trim boards
+      for (const cx of [-3.65, 3.65]) {
+        for (const cz of [-3.35, 3.35]) {
+          addBox(group, 0.14, 2.72, 0.14, cx, 1.41, cz, trim);
+        }
+      }
+      // Pitched gable roof
+      const gable = new THREE.ConeGeometry(5.55, 1.35, 4);
+      gable.rotateY(Math.PI / 4);
+      const roof = new THREE.Mesh(gable, roofMat);
+      roof.scale.set(1.06, 1, 0.98);
+      roof.position.set(0, 3.42, 0);
+      roof.castShadow = true;
+      roof.receiveShadow = true;
+      group.add(roof);
+      break;
+    }
+
+    case 'out-shed': {
+      const siding = stdMat(accent, 0.82);
+      const roofMat = stdMat('#3c434a', 0.88);
+      const trim = stdMat('#f1efe9', 0.55);
+      addBox(group, 3.86, 0.1, 3.25, 0, 0.0, 0, oakWood);
+      addBox(group, 3.66, 2.32, 3.05, 0, 1.21, 0, siding);
+      // Double barn doors (+Z face)
+      addBox(group, 1.42, 1.92, 0.06, 0, 1.01, 1.54, trim);
+      addBox(group, 0.02, 1.88, 0.08, 0, 1.01, 1.55, stdMat('#334155', 0.6));
+      // Side window
+      addBox(group, 0.08, 0.68, 0.72, 1.84, 1.42, 0, stdMat('#bae6fd', 0.18, 0.15));
+      // Pitched roof slopes
+      for (const side of [-1, 1] as const) {
+        const slope = addBox(group, 4.02, 0.1, 1.95, 0, 2.68, side * 0.82, roofMat);
+        slope.rotation.x = side * 0.38;
+      }
+      break;
+    }
+
+    case 'out-greenhouse': {
+      const frameMat = stdMat('#334155', 0.42, 0.65);
+      const glassMat = new THREE.MeshStandardMaterial({
+        color: accent,
+        transparent: true,
+        opacity: 0.28,
+        roughness: 0.08,
+        metalness: 0.12,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      // Gravel/brick curb base
+      addBox(group, 4.2, 0.12, 3.0, 0, 0.06, 0, stdMat('#b4b0a6', 0.9));
+      // Translucent glass shell + pitched roof
+      addBox(group, 4.1, 2.02, 2.9, 0, 1.12, 0, glassMat);
+      for (const side of [-1, 1] as const) {
+        const roofPane = addBox(group, 4.16, 0.04, 1.66, 0, 2.42, side * 0.74, glassMat);
+        roofPane.rotation.x = side * 0.39;
+      }
+      // Metal frame posts & ridge beam
+      for (const fx of [-2.05, -0.68, 0.68, 2.05]) {
+        for (const fz of [-1.45, 1.45]) {
+          addBox(group, 0.06, 2.08, 0.06, fx, 1.12, fz, frameMat);
+        }
+      }
+      addBox(group, 4.2, 0.07, 0.07, 0, 2.74, 0, frameMat);
+      // Interior planting benches visible through glass
+      for (const bz of [-1.02, 1.02]) {
+        addBox(group, 3.5, 0.05, 0.68, 0, 0.82, bz, oakWood);
+        addBox(group, 3.3, 0.16, 0.56, 0, 0.92, bz, stdMat('#588246', 0.88));
+      }
+      break;
+    }
+
+    case 'out-pergola': {
+      const cedar = stdMat(accent, 0.74);
+      // 4 sturdy posts
+      for (const px of [-1.95, 1.95]) {
+        for (const pz of [-1.65, 1.65]) {
+          addBox(group, 0.18, 2.55, 0.18, px, 1.275, pz, cedar);
+          addBox(group, 0.26, 0.16, 0.26, px, 0.08, pz, stdMat('#94918a', 0.9));
+        }
+      }
+      // Main perimeter carrier beams
+      addBox(group, 4.35, 0.22, 0.14, 0, 2.56, -1.65, cedar);
+      addBox(group, 4.35, 0.22, 0.14, 0, 2.56, 1.65, cedar);
+      // Overhead slatted shade rafters
+      for (let i = -4; i <= 4; i++) {
+        addBox(group, 0.1, 0.16, 3.85, i * 0.46, 2.74, 0, cedar);
+      }
+      // Fine cross purlins
+      for (const pz of [-1.2, -0.4, 0.4, 1.2]) {
+        addBox(group, 4.2, 0.05, 0.05, 0, 2.84, pz, cedar);
+      }
+      break;
+    }
+
+    case 'out-porch': {
+      const cedar = stdMat(accent, 0.72);
+      const roofMat = stdMat('#3c444d', 0.85);
+      // Raised timber deck platform
+      addBox(group, 4.8, 0.16, 3.6, 0, 0.04, 0, oakWood);
+      // 4 columns
+      for (const px of [-2.18, 2.18]) {
+        for (const pz of [-1.58, 1.58]) {
+          addBox(group, 0.2, 2.48, 0.2, px, 1.36, pz, stdMat('#f1efe9', 0.55));
+          addBox(group, 0.28, 0.18, 0.28, px, 0.2, pz, stdMat('#7a766e', 0.85));
+        }
+      }
+      // Header beams
+      addBox(group, 4.75, 0.2, 3.55, 0, 2.6, 0, cedar);
+      // Hipped/gable pavilion roof
+      const cap = new THREE.ConeGeometry(3.65, 0.95, 4);
+      cap.rotateY(Math.PI / 4);
+      const roof = new THREE.Mesh(cap, roofMat);
+      roof.scale.set(1.06, 1, 0.82);
+      roof.position.set(0, 3.16, 0);
+      roof.castShadow = true;
+      roof.receiveShadow = true;
+      group.add(roof);
+      break;
+    }
+
+    // === Grills & Outdoor Patio ===
+    case 'outdoor-gas-grill': {
+      const stainless = stdMat(accent, 0.28, 0.8);
+      const darkMat = stdMat('#1f242c', 0.55, 0.35);
+      const chrome = stdMat('#e2e8f0', 0.2, 0.9);
+      addBox(group, 0.92, 0.78, 0.56, 0, 0.44, 0, darkMat);
+      addBox(group, 0.9, 0.74, 0.04, 0, 0.44, 0.29, stainless);
+      // Side prep shelves
+      addBox(group, 0.3, 0.04, 0.52, -0.61, 0.84, 0, stainless);
+      addBox(group, 0.3, 0.04, 0.52, 0.61, 0.84, 0, stainless);
+      // Firebox + domed stainless lid + handle + thermometer
+      addBox(group, 0.92, 0.12, 0.56, 0, 0.89, 0, darkMat);
+      const hood = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.26, 0.26, 0.9, 14, 1, false, 0, Math.PI),
+        stainless,
+      );
+      hood.rotation.z = Math.PI / 2;
+      hood.rotation.y = Math.PI / 2;
+      hood.position.set(0, 0.95, 0);
+      hood.castShadow = true;
+      group.add(hood);
+      addBox(group, 0.58, 0.025, 0.04, 0, 1.06, 0.28, chrome);
+      // Knobs
+      for (const kx of [-0.3, -0.1, 0.1, 0.3]) {
+        addBox(group, 0.04, 0.04, 0.035, kx, 0.87, 0.3, chrome);
+      }
+      break;
+    }
+
+    case 'outdoor-offset-smoker': {
+      const ironMat = stdMat(accent, 0.62, 0.55);
+      const chrome = stdMat('#cbd5e1', 0.25, 0.85);
+      // Frame legs + lower wood shelf
+      for (const lx of [-0.46, 0.32]) {
+        for (const lz of [-0.24, 0.24]) {
+          addBox(group, 0.05, 0.72, 0.05, lx, 0.36, lz, ironMat);
+        }
+      }
+      addBox(group, 0.86, 0.03, 0.44, -0.07, 0.22, 0, ironMat);
+      // Wheels on left end
+      for (const wz of [-0.27, 0.27]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 14), ironMat);
+        w.rotation.x = Math.PI / 2;
+        w.position.set(-0.46, 0.16, wz);
+        group.add(w);
+      }
+      // Main horizontal barrel cook chamber
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.96, 16), ironMat);
+      barrel.rotation.z = Math.PI / 2;
+      barrel.position.set(-0.1, 0.9, 0);
+      barrel.castShadow = true;
+      group.add(barrel);
+      // Offset side firebox (right end)
+      const firebox = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.44, 14), ironMat);
+      firebox.rotation.z = Math.PI / 2;
+      firebox.position.set(0.56, 0.74, 0);
+      firebox.castShadow = true;
+      group.add(firebox);
+      // Tall smokestack chimney (left end)
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.62, 10), ironMat);
+      stack.position.set(-0.48, 1.24, 0);
+      stack.castShadow = true;
+      group.add(stack);
+      // Front prep shelf & handle
+      addBox(group, 0.76, 0.03, 0.18, -0.1, 0.76, 0.3, oakWood);
+      addBox(group, 0.34, 0.022, 0.03, -0.1, 1.0, 0.26, chrome);
+      break;
+    }
+
+    case 'outdoor-kamado': {
+      const ceramic = stdMat(accent, 0.24, 0.08);
+      const chrome = stdMat('#cbd5e1', 0.24, 0.86);
+      // Cedar rolling table nest
+      for (const lx of [-0.5, 0.5]) {
+        for (const lz of [-0.3, 0.3]) {
+          addBox(group, 0.055, 0.78, 0.055, lx, 0.39, lz, oakWood);
+        }
+      }
+      addBox(group, 1.08, 0.04, 0.68, 0, 0.2, 0, oakWood);
+      addBox(group, 0.3, 0.04, 0.68, -0.39, 0.8, 0, oakWood);
+      addBox(group, 0.3, 0.04, 0.68, 0.39, 0.8, 0, oakWood);
+      // Ceramic egg dome
+      const egg = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 14), ceramic);
+      egg.scale.set(1, 1.26, 1);
+      egg.position.set(0, 0.8, 0);
+      egg.castShadow = true;
+      group.add(egg);
+      // Top daisy-wheel vent + handle
+      const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.05, 10), stdMat('#1f242c', 0.6));
+      vent.position.set(0, 1.15, 0);
+      group.add(vent);
+      addBox(group, 0.18, 0.026, 0.04, 0, 0.88, 0.29, chrome);
+      break;
+    }
+
+    case 'outdoor-picnic-table': {
+      addBox(group, 1.95, 0.055, 0.78, 0, 0.73, 0, accentMat);
+      addBox(group, 1.95, 0.05, 0.28, 0, 0.44, -0.62, accentMat);
+      addBox(group, 1.95, 0.05, 0.28, 0, 0.44, 0.62, accentMat);
+      // A-frame crossbars
+      for (const lx of [-0.72, 0.72]) {
+        addBox(group, 0.08, 0.08, 1.38, lx, 0.38, 0, darkWood);
+        const legL = addBox(group, 0.08, 0.78, 0.08, lx, 0.36, -0.26, darkWood);
+        legL.rotation.x = 0.32;
+        const legR = addBox(group, 0.08, 0.78, 0.08, lx, 0.36, 0.26, darkWood);
+        legR.rotation.x = -0.32;
+      }
+      break;
+    }
+
+    case 'outdoor-firepit': {
+      const stoneRing = stdMat(accent, 0.9);
+      const pit = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.72, 0.75, 0.44, 16),
+        stoneRing,
+      );
+      pit.position.set(0, 0.22, 0);
+      pit.castShadow = true;
+      pit.receiveShadow = true;
+      group.add(pit);
+      const emberCore = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.46, 0.46, 0.46, 14),
+        new THREE.MeshStandardMaterial({
+          color: '#f97316',
+          emissive: new THREE.Color('#c2410c'),
+          emissiveIntensity: 0.7,
+          roughness: 0.75,
+        }),
+      );
+      emberCore.position.set(0, 0.22, 0);
+      group.add(emberCore);
+      // Crossed firewood logs
+      const l1 = addBox(group, 0.5, 0.08, 0.08, 0, 0.48, 0, darkWood);
+      l1.rotation.y = 0.5;
+      const l2 = addBox(group, 0.5, 0.08, 0.08, 0, 0.48, 0, darkWood);
+      l2.rotation.y = -0.7;
+      break;
+    }
+
+    // === Water & Gardens ===
+    case 'water-pond': {
+      const waterMat = new THREE.MeshStandardMaterial({
+        color: accent,
+        roughness: 0.14,
+        metalness: 0.15,
+      });
+      const rockMat = stdMat('#878a8c', 0.92);
+      const water = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.9, 1.9, 0.08, 22),
+        waterMat,
+      );
+      water.scale.set(1.12, 1, 0.82);
+      water.position.set(0, -0.04, 0);
+      water.receiveShadow = true;
+      group.add(water);
+
+      // Ring of organic river boulders around perimeter
+      const rockCount = 14;
+      for (let i = 0; i < rockCount; i++) {
+        const angle = (i / rockCount) * Math.PI * 2;
+        const rx = Math.cos(angle) * 2.08;
+        const rz = Math.sin(angle) * 1.5;
+        const rad = 0.2 + (i % 3) * 0.08;
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rad, 0), rockMat);
+        rock.position.set(rx, rad * 0.45, rz);
+        rock.scale.set(1.25, 0.72, 1.0);
+        rock.castShadow = true;
+        rock.receiveShadow = true;
+        group.add(rock);
+      }
+      // Reed accent tufts
+      for (const [tx, tz] of [[-1.55, 0.95], [1.65, -0.75]]) {
+        const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.62, 6), stdMat('#55753d', 0.88));
+        tuft.position.set(tx, 0.3, tz);
+        group.add(tuft);
+      }
+      break;
+    }
+
+    case 'water-stream': {
+      const waterMat = new THREE.MeshStandardMaterial({
+        color: accent,
+        roughness: 0.14,
+        metalness: 0.15,
+      });
+      const rockMat = stdMat('#8d9092', 0.92);
+      // Curved channel made of 3 overlapping organic discs
+      for (let i = -2; i <= 2; i++) {
+        const sx = i * 0.88;
+        const sz = Math.sin(i * 0.9) * 0.24;
+        const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.07, 14), waterMat);
+        seg.scale.set(1.2, 1, 0.85);
+        seg.position.set(sx, -0.04, sz);
+        seg.receiveShadow = true;
+        group.add(seg);
+
+        // Bank rocks on both sides
+        for (const side of [-1, 1] as const) {
+          const rock = new THREE.Mesh(
+            new THREE.DodecahedronGeometry(0.18 + ((i + 3) % 2) * 0.07, 0),
+            rockMat,
+          );
+          rock.position.set(sx + side * 0.15, 0.06, sz + side * 0.62);
+          rock.scale.set(1.2, 0.65, 0.95);
+          rock.castShadow = true;
+          group.add(rock);
+        }
+      }
+      break;
+    }
+
+    case 'rock-boulders': {
+      const rockMat = stdMat(accent, 0.9);
+      const specs: [number, number, number, number, number][] = [
+        [-0.35, 0.32, -0.1, 0.56, 0.82],
+        [0.42, 0.26, 0.22, 0.44, 0.72],
+        [0.12, 0.18, -0.42, 0.32, 0.65],
+      ];
+      for (const [rx, ry, rz, rad, sy] of specs) {
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rad, 1), rockMat);
+        rock.position.set(rx, ry, rz);
+        rock.scale.set(1.22, sy, 1.0);
+        rock.castShadow = true;
+        rock.receiveShadow = true;
+        group.add(rock);
+      }
+      break;
+    }
+
+    case 'garden-raised-bed': {
+      const cedar = stdMat(accent, 0.84);
+      const soil = stdMat('#473526', 0.96);
+      const leaf = stdMat('#588246', 0.86);
+      // 4 timber walls + soil fill
+      addBox(group, 2.4, 0.42, 0.08, 0, 0.21, -0.56, cedar);
+      addBox(group, 2.4, 0.42, 0.08, 0, 0.21, 0.56, cedar);
+      addBox(group, 0.08, 0.42, 1.04, -1.16, 0.21, 0, cedar);
+      addBox(group, 0.08, 0.42, 1.04, 1.16, 0.21, 0, cedar);
+      addBox(group, 2.24, 0.34, 1.04, 0, 0.17, 0, soil);
+      // 2 neat rows of veggie tufts
+      for (const rz of [-0.24, 0.24]) {
+        for (let i = -3; i <= 3; i++) {
+          const plant = new THREE.Mesh(new THREE.DodecahedronGeometry(0.12, 0), leaf);
+          plant.position.set(i * 0.28, 0.42, rz);
+          plant.castShadow = true;
+          group.add(plant);
+        }
+      }
+      break;
+    }
+
+    case 'garden-flower-bed': {
+      const mulch = stdMat('#574232', 0.95);
+      addBox(group, 2.6, 0.06, 1.6, 0, 0.03, 0, mulch);
+      const bloomColors = ['#e11d48', '#f59e0b', '#ec4899', '#eab308', '#a7f3d0'];
+      for (let i = 0; i < 12; i++) {
+        const col = i % 4;
+        const row = Math.floor(i / 4);
+        const fx = -0.9 + col * 0.6 + ((row % 2) * 0.14);
+        const fz = -0.45 + row * 0.45;
+        const tuft = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.18, 0),
+          stdMat(accent, 0.88),
+        );
+        tuft.position.set(fx, 0.18, fz);
+        group.add(tuft);
+        const bloom = new THREE.Mesh(
+          new THREE.SphereGeometry(0.08, 8, 8),
+          stdMat(bloomColors[i % bloomColors.length], 0.72),
+        );
+        bloom.position.set(fx, 0.34, fz);
+        group.add(bloom);
+      }
+      break;
+    }
+
+    case 'tree-pine': {
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14, 0.22, 2.0, 10),
+        trunkMat,
+      );
+      trunk.position.set(0, 1.0, 0);
+      trunk.castShadow = true;
+      group.add(trunk);
+      // 3 stacked evergreen bough cones
+      const tiers: [number, number, number][] = [
+        [1.5, 2.4, 2.4],
+        [1.18, 2.2, 3.8],
+        [0.82, 2.0, 5.2],
+      ];
+      for (const [rad, h, py] of tiers) {
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(rad, h, 10), accentMat);
+        cone.position.set(0, py, 0);
+        cone.castShadow = true;
+        cone.receiveShadow = true;
+        group.add(cone);
+      }
+      break;
+    }
+
     default: {
       addBox(group, 1.0, 0.8, 1.0, 0, 0.4, 0, accentMat);
       break;
