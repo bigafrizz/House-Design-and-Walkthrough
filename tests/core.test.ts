@@ -1,0 +1,278 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { BUILTIN_MATERIALS, getAssetMeta, resolveMaterial } from '../src/data/catalog';
+import { createBlankProject, createSampleProject } from '../src/data/samplePlan';
+import {
+  clampOpeningToWall,
+  computeWallJoinAdjustments,
+  pointInPolygon,
+  polygonArea,
+  polygonCentroid,
+  resolveWalkthroughCollision,
+  splitWallSegments,
+  wallAngle,
+  wallLength,
+} from '../src/utils/geometry';
+import { validateAndNormalizeProject } from '../src/utils/projectIO';
+import {
+  formatArea,
+  formatLength,
+  formatShortLength,
+  formatSunTime,
+  fromDisplayValue,
+  ft,
+  getGridPresets,
+  inches,
+  toDisplayValue,
+} from '../src/utils/units';
+
+describe('units', () => {
+  it('converts and formats imperial and metric lengths accurately', () => {
+    assert.equal(formatLength(ft(14.5), 'imperial'), `14' 6"`);
+    assert.equal(formatLength(inches(6), 'imperial'), `6"`);
+    assert.equal(formatLength(4.42, 'metric'), '4.42 m');
+    assert.equal(formatLength(0.45, 'metric'), '45 cm');
+    assert.equal(formatShortLength(inches(18), 'imperial'), `18"`);
+    assert.equal(formatShortLength(ft(10), 'imperial'), `10'`);
+    assert.equal(formatArea(30.1, 'metric'), '30.1 m²');
+    assert.equal(formatArea(ft(10) * ft(10), 'imperial'), '100 sq ft');
+  });
+
+  it('round-trips display numeric inputs cleanly', () => {
+    const m = ft(12.25);
+    const imp = toDisplayValue(m, 'imperial');
+    assert.equal(imp, 12.25);
+    assert.ok(Math.abs(fromDisplayValue(imp, 'imperial') - m) < 1e-3);
+
+    const met = toDisplayValue(3.45, 'metric');
+    assert.equal(met, 3.45);
+    assert.ok(Math.abs(fromDisplayValue(met, 'metric') - 3.45) < 1e-3);
+  });
+
+  it('returns correct grid presets and sun clock labels', () => {
+    const impPresets = getGridPresets('imperial');
+    assert.equal(impPresets.length, 2);
+    assert.equal(impPresets[0].label, '6"');
+    assert.equal(impPresets[1].label, '12"');
+
+    const metPresets = getGridPresets('metric');
+    assert.equal(metPresets[0].label, '25 cm');
+    assert.equal(metPresets[1].label, '50 cm');
+
+    assert.equal(formatSunTime(10.5), '10:30 AM');
+    assert.equal(formatSunTime(12), '12:00 PM');
+    assert.equal(formatSunTime(18.25), '6:15 PM');
+  });
+});
+
+describe('geometry', () => {
+  it('splits walls with door and window into non-overlapping solid segments', () => {
+    const res = splitWallSegments(10, 2.7, [
+      {
+        id: 'd1',
+        wallId: 'w1',
+        type: 'door',
+        offset: 2.5,
+        width: 1.0,
+        height: 2.1,
+        sillHeight: 0,
+      },
+      {
+        id: 'win1',
+        wallId: 'w1',
+        type: 'window',
+        offset: 7.0,
+        width: 1.6,
+        height: 1.2,
+        sillHeight: 0.9,
+      },
+    ]);
+
+    assert.equal(res.resolvedOpenings.length, 2);
+    // Pillars: [0..2.0], [3.0..6.2], [7.8..10.0]
+    assert.equal(res.pillars.length, 3);
+    assert.ok(Math.abs(res.pillars[0].uEnd - 2.0) < 1e-6);
+    assert.ok(Math.abs(res.pillars[1].uStart - 3.0) < 1e-6);
+    assert.ok(Math.abs(res.pillars[1].uEnd - 6.2) < 1e-6);
+    assert.ok(Math.abs(res.pillars[2].uStart - 7.8) < 1e-6);
+    // No spandrel under door (sillHeight === 0), 1 spandrel under window
+    assert.equal(res.spandrels.length, 1);
+    assert.ok(Math.abs(res.spandrels[0].yTop - 0.9) < 1e-6);
+    // 2 headers above door & window
+    assert.equal(res.headers.length, 2);
+    assert.ok(Math.abs(res.headers[0].yBottom - 2.1) < 1e-6);
+    assert.ok(Math.abs(res.headers[1].yBottom - 2.1) < 1e-6);
+  });
+
+  it('prevents overlapping openings from producing inverted segments', () => {
+    const res = splitWallSegments(6, 2.7, [
+      { id: 'a', wallId: 'w', type: 'door', offset: 2.0, width: 1.5, height: 2.1, sillHeight: 0 },
+      { id: 'b', wallId: 'w', type: 'window', offset: 2.2, width: 1.5, height: 1.2, sillHeight: 0.9 },
+    ]);
+    for (const seg of [...res.pillars, ...res.headers, ...res.spandrels]) {
+      assert.ok(seg.uEnd > seg.uStart);
+      assert.ok(seg.yTop > seg.yBottom);
+    }
+    assert.ok(res.resolvedOpenings[1].uStart >= res.resolvedOpenings[0].uEnd);
+  });
+
+  it('computes deterministic butt-joint corner adjustments for L-corners and T-junctions', () => {
+    const project = createSampleProject();
+    const adj = computeWallJoinAdjustments(project.walls);
+    // Exterior corners: wall-north (index 0) extends by half thickness of east/west walls
+    assert.ok(adj['wall-north'].extendStart > 0);
+    assert.ok(adj['wall-north'].extendEnd > 0);
+    // Interior spine T-junction meets exterior north & south walls and trims inward
+    assert.ok(adj['wall-spine'].extendStart < 0);
+    assert.ok(adj['wall-spine'].extendEnd < 0);
+  });
+
+  it('computes polygon area, centroid, and point-in-polygon accurately', () => {
+    const rect = [
+      { x: 0, z: 0 },
+      { x: 4, z: 0 },
+      { x: 4, z: 3 },
+      { x: 0, z: 3 },
+    ];
+    assert.ok(Math.abs(polygonArea(rect) - 12) < 1e-6);
+    const c = polygonCentroid(rect);
+    assert.ok(Math.abs(c.x - 2) < 1e-6);
+    assert.ok(Math.abs(c.z - 1.5) < 1e-6);
+    assert.equal(pointInPolygon({ x: 2, z: 1.5 }, rect), true);
+    assert.equal(pointInPolygon({ x: 5, z: 1.5 }, rect), false);
+  });
+
+  it('blocks walkthrough through solid walls while permitting doorway passage', () => {
+    const wall = {
+      id: 'w',
+      start: { x: -4, z: 0 },
+      end: { x: 4, z: 0 },
+      thickness: 0.16,
+      height: 2.7,
+      interiorPaintId: 'paint-alabaster',
+      exteriorPaintId: 'paint-swiss-coffee',
+      trimId: 'paint-crisp-white',
+    };
+    const door = {
+      id: 'd',
+      wallId: 'w',
+      type: 'door' as const,
+      offset: 4, // x = 0
+      width: 1.0,
+      height: 2.1,
+      sillHeight: 0,
+    };
+
+    // Walking straight into solid wall at x = -2 should be pushed back to z > 0.3
+    const blocked = resolveWalkthroughCollision(-2, 0.6, -2, 0.1, 0.28, [wall], [door]);
+    assert.ok(blocked.z >= 0.35, `Expected blocked z >= 0.35, got ${blocked.z}`);
+
+    // Walking through doorway center at x = 0 passes cleanly to z = -0.5
+    const passed = resolveWalkthroughCollision(0, 0.5, 0, -0.5, 0.28, [wall], [door]);
+    assert.ok(Math.abs(passed.z - -0.5) < 1e-4, `Expected unobstructed passage, got z=${passed.z}`);
+  });
+
+  it('clamps opening offsets inside wall bounds', () => {
+    const offset = clampOpeningToWall(0.0, 1.0, 4.0, 0.08);
+    assert.ok(Math.abs(offset - 0.58) < 1e-6);
+  });
+});
+
+describe('samplePlan and projectIO', () => {
+  it('generates a fully valid sample project with clockwise exterior walls', () => {
+    const project = createSampleProject();
+    const valid = validateAndNormalizeProject(JSON.parse(JSON.stringify(project)));
+    assert.equal(valid.ok, true);
+
+    // Check total interior area === 42' x 30' = 1,260 sq ft
+    const totalSqM = project.rooms.reduce((acc, r) => acc + polygonArea(r.polygon), 0);
+    const totalSqFt = totalSqM * 10.7639104167;
+    assert.ok(Math.abs(totalSqFt - 1260) < 2, `Expected ~1260 sq ft, got ${totalSqFt.toFixed(1)}`);
+
+    // Verify all 4 exterior walls wind clockwise so local +Z points inward toward origin (0, 0)
+    const exteriorIds = ['wall-north', 'wall-east', 'wall-south', 'wall-west'];
+    for (const id of exteriorIds) {
+      const w = project.walls.find((x) => x.id === id);
+      assert.ok(w, `Missing exterior wall ${id}`);
+      const theta = wallAngle(w);
+      // Local +Z rotated by theta around +Y -> (sin(theta), cos(theta))
+      const inX = Math.sin(theta);
+      const inZ = Math.cos(theta);
+      const midX = (w.start.x + w.end.x) * 0.5;
+      const midZ = (w.start.z + w.end.z) * 0.5;
+      const toCenterDot = inX * -midX + inZ * -midZ;
+      assert.ok(toCenterDot > 0, `Wall ${id} local +Z should face inward (dot=${toCenterDot})`);
+    }
+
+    // Verify every opening fits inside its parent wall without overlapping another opening
+    for (const wall of project.walls) {
+      const len = wallLength(wall);
+      const ops = project.openings.filter((o) => o.wallId === wall.id);
+      const split = splitWallSegments(len, wall.height, ops);
+      assert.equal(split.resolvedOpenings.length, ops.length);
+      for (const op of ops) {
+        assert.ok(op.offset - op.width * 0.5 > 0.05, `Opening ${op.id} clips wall start`);
+        assert.ok(op.offset + op.width * 0.5 < len - 0.05, `Opening ${op.id} clips wall end`);
+        assert.ok(op.sillHeight + op.height < wall.height, `Opening ${op.id} exceeds wall height`);
+      }
+      assert.ok(BUILTIN_MATERIALS[wall.interiorPaintId]);
+      assert.ok(BUILTIN_MATERIALS[wall.exteriorPaintId]);
+      assert.ok(BUILTIN_MATERIALS[wall.trimId]);
+    }
+
+    // Verify all rooms, hardscapes, decor, and foliage resolve cleanly
+    for (const room of project.rooms) {
+      assert.ok(polygonArea(room.polygon) > 2, `Room ${room.name} too small`);
+      assert.ok(resolveMaterial(project, room.floorMaterialId));
+    }
+    const pb = project.landscape.parcelBounds;
+    for (const item of [...project.decor, ...project.landscape.foliage]) {
+      assert.ok(getAssetMeta(item.assetId), `Unknown asset ${item.assetId}`);
+      assert.ok(
+        item.position.x > pb.minX &&
+          item.position.x < pb.maxX &&
+          item.position.z > pb.minZ &&
+          item.position.z < pb.maxZ,
+        `Item ${item.id} lies outside parcel bounds`,
+      );
+    }
+    // Verify interior decor lies strictly inside the house footprint (-21'..+21', -15'..+15')
+    for (const item of project.decor) {
+      assert.ok(
+        item.position.x > ft(-21) &&
+          item.position.x < ft(21) &&
+          item.position.z > ft(-15) &&
+          item.position.z < ft(15),
+        `Decor ${item.id} outside house footprint`,
+      );
+    }
+  });
+
+  it('rejects malformed JSON and filters orphaned openings', () => {
+    assert.equal(validateAndNormalizeProject(null).ok, false);
+    assert.equal(validateAndNormalizeProject({ schemaVersion: 99 }).ok, false);
+
+    const p = createSampleProject();
+    p.openings.push({
+      id: 'orphan',
+      wallId: 'does-not-exist',
+      type: 'door',
+      offset: 1,
+      width: 0.9,
+      height: 2.1,
+      sillHeight: 0,
+    });
+    const res = validateAndNormalizeProject(p);
+    assert.equal(res.ok, true);
+    if (res.ok) {
+      assert.equal(
+        res.data.openings.some((o) => o.id === 'orphan'),
+        false,
+      );
+    }
+
+    const blank = createBlankProject();
+    assert.equal(validateAndNormalizeProject(blank).ok, true);
+    assert.equal(blank.walls.length, 0);
+  });
+});

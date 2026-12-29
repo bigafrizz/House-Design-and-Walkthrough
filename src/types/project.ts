@@ -1,0 +1,174 @@
+export interface Point2D {
+  x: number;
+  z: number;
+}
+
+export interface Point3D {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export type UnitSystem = 'imperial' | 'metric';
+
+export type PaintFinish = 'matte' | 'eggshell' | 'satin' | 'semi-gloss';
+
+export type TextureKind =
+  | 'solid'
+  | 'plaster'
+  | 'wood'
+  | 'tile'
+  | 'stone'
+  | 'carpet'
+  | 'grass'
+  | 'decking';
+
+export interface MaterialDefinition {
+  id: string;
+  name: string;
+  category: 'paint' | 'trim' | 'floor' | 'hardscape' | 'ground';
+  color: string;
+  finish: PaintFinish;
+  textureKind: TextureKind;
+  textureScale?: number;
+  accentColor?: string;
+}
+
+export interface Wall {
+  id: string;
+  start: Point2D;
+  end: Point2D;
+  thickness: number;
+  height: number;
+  interiorPaintId: string;
+  exteriorPaintId: string;
+  trimId: string;
+}
+
+export type OpeningType = 'door' | 'window';
+
+export interface Opening {
+  id: string;
+  wallId: string;
+  type: OpeningType;
+  /** Distance from wall start to opening center, in meters */
+  offset: number;
+  width: number;
+  height: number;
+  sillHeight: number;
+  swing?: 'left' | 'right';
+  trimId?: string;
+}
+
+export interface Room {
+  id: string;
+  name: string;
+  polygon: Point2D[];
+  floorMaterialId: string;
+  ceilingMaterialId?: string;
+  elevation?: number;
+}
+
+export interface Hardscape {
+  id: string;
+  name: string;
+  polygon: Point2D[];
+  materialId: string;
+  elevation: number;
+}
+
+export type SnapTarget = 'floor' | 'wall' | 'surface';
+
+export interface PlacedItem {
+  id: string;
+  assetId: string;
+  label?: string;
+  position: Point3D;
+  rotationY: number;
+  scale: number;
+  snapTarget: SnapTarget;
+  colorOverride?: string;
+}
+
+export interface ParcelBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface TerrainData {
+  baseElevation: number;
+  groundMaterialId: string;
+  /** Optional future elevation grid resolution (samples per axis) */
+  resolution?: number;
+  /** Optional future row-major height offsets in meters */
+  heightmap?: number[];
+}
+
+export interface Landscape {
+  parcelBounds: ParcelBounds;
+  terrain: TerrainData;
+  hardscapes: Hardscape[];
+  foliage: PlacedItem[];
+}
+
+export interface ProjectSettings {
+  gridSize: number;
+  snapToGrid: boolean;
+  /** 24-hour clock value between 5.0 and 20.0 */
+  sunTime: number;
+  showCeilings: boolean;
+  showDimensions: boolean;
+}
+
+export interface ProjectData {
+  schemaVersion: 1;
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  units: UnitSystem;
+  settings: ProjectSettings;
+  customMaterials: Record<string, MaterialDefinition>;
+  walls: Wall[];
+  openings: Opening[];
+  rooms: Room[];
+  landscape: Landscape;
+  decor: PlacedItem[];
+}
+
+export type ViewMode = '2d' | '3d' | 'walkthrough' | 'split';
+
+export type EditorTool =
+  | 'select'
+  | 'wall'
+  | 'door'
+  | 'window'
+  | 'room'
+  | 'hardscape'
+  | 'place-decor'
+  | 'place-foliage';
+
+export type WallSide = 'interior' | 'exterior' | 'trim';
+
+export type SidebarTab = 'inspect' | 'decor' | 'landscape';
+
+export type SelectionKind =
+  | 'wall'
+  | 'opening'
+  | 'room'
+  | 'hardscape'
+  | 'decor'
+  | 'foliage';
+
+export interface Selection {
+  kind: SelectionKind;
+  id: string;
+}
+
+export interface MaterialTarget {
+  kind: 'wall-side' | 'room-floor' | 'hardscape' | 'terrain';
+  id?: string;
+  side?: WallSide;
+}
