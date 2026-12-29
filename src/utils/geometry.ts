@@ -1,4 +1,4 @@
-import type { Opening, Point2D, Wall } from '../types/project';
+import type { DoorSwingSide, Opening, Point2D, Wall } from '../types/project';
 
 export interface WallRectSegment {
   uStart: number;
@@ -42,6 +42,22 @@ export function wallLength(wall: Pick<Wall, 'start' | 'end'>): number {
  */
 export function wallAngle(wall: Pick<Wall, 'start' | 'end'>): number {
   return Math.atan2(-(wall.end.z - wall.start.z), wall.end.x - wall.start.x);
+}
+
+/**
+ * Determines which side of a wall a 2D world point falls on.
+ * Matches Three.js local +Z ('in') and local -Z ('out') normal (-dz/len, +dx/len).
+ */
+export function getWallCursorSide(
+  point: Point2D,
+  wall: Pick<Wall, 'start' | 'end'>,
+): DoorSwingSide {
+  const dx = wall.end.x - wall.start.x;
+  const dz = wall.end.z - wall.start.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 1e-8) return 'in';
+  const signedDist = ((point.x - wall.start.x) * -dz + (point.z - wall.start.z) * dx) / len;
+  return signedDist >= 0 ? 'in' : 'out';
 }
 
 export function projectPointOnSegment(

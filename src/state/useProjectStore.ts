@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { getAssetMeta, resolveMaterial } from '../data/catalog';
 import { createBlankProject, createSampleProject } from '../data/samplePlan';
 import type {
+  DoorHinge,
+  DoorSwingSide,
   EditorTool,
   Hardscape,
   MaterialDefinition,
@@ -63,6 +65,7 @@ interface ProjectStore {
   activeTool: EditorTool;
   placingAssetId: string | null;
   placingRotationY: number;
+  placingDoorHinge: DoorHinge;
   selection: Selection | null;
   activeWallSide: WallSide;
   sidebarTab: SidebarTab;
@@ -72,6 +75,7 @@ interface ProjectStore {
   setViewMode: (mode: ViewMode) => void;
   setActiveTool: (tool: EditorTool, assetId?: string | null) => void;
   rotatePlacingAsset: (deltaRadians?: number) => void;
+  togglePlacingDoorHinge: () => void;
   setSelection: (selection: Selection | null) => void;
   setActiveWallSide: (side: WallSide) => void;
   setSidebarTab: (tab: SidebarTab) => void;
@@ -102,7 +106,12 @@ interface ProjectStore {
   deleteWall: (id: string) => void;
 
   // Openings
-  addOpening: (wallId: string, type: 'door' | 'window', offset: number) => Opening | null;
+  addOpening: (
+    wallId: string,
+    type: 'door' | 'window',
+    offset: number,
+    options?: { swing?: DoorHinge; swingSide?: DoorSwingSide },
+  ) => Opening | null;
   updateOpening: (id: string, patch: Partial<Opening>, recordHistory?: boolean) => void;
   deleteOpening: (id: string) => void;
 
@@ -232,6 +241,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   activeTool: 'select',
   placingAssetId: null,
   placingRotationY: 0,
+  placingDoorHinge: 'left',
   selection: null,
   activeWallSide: 'interior',
   sidebarTab: 'inspect',
@@ -249,6 +259,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   rotatePlacingAsset: (deltaRadians = Math.PI / 4) =>
     set((state) => ({
       placingRotationY: (state.placingRotationY + deltaRadians) % (Math.PI * 2),
+    })),
+
+  togglePlacingDoorHinge: () =>
+    set((state) => ({
+      placingDoorHinge: state.placingDoorHinge === 'left' ? 'right' : 'left',
     })),
 
   setSelection: (selection) =>
@@ -437,7 +452,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       selection: state.selection?.id === id ? null : state.selection,
     })),
 
-  addOpening: (wallId, type, offset) => {
+  addOpening: (wallId, type, offset, options) => {
     const state = get();
     const wall = state.project.walls.find((w) => w.id === wallId);
     if (!wall) return null;
@@ -456,7 +471,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       width: Number(defaultWidth.toFixed(4)),
       height: Number(defaultHeight.toFixed(4)),
       sillHeight: Number(defaultSill.toFixed(4)),
-      swing: type === 'door' ? 'left' : undefined,
+      swing: type === 'door' ? (options?.swing ?? state.placingDoorHinge) : undefined,
+      swingSide: type === 'door' ? (options?.swingSide ?? 'in') : undefined,
       trimId: wall.trimId,
     };
 

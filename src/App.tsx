@@ -15,6 +15,8 @@ export const App: React.FC = () => {
   const setActiveTool = useProjectStore((s) => s.setActiveTool);
   const setSelection = useProjectStore((s) => s.setSelection);
   const rotatePlacingAsset = useProjectStore((s) => s.rotatePlacingAsset);
+  const togglePlacingDoorHinge = useProjectStore((s) => s.togglePlacingDoorHinge);
+  const updateOpening = useProjectStore((s) => s.updateOpening);
   const updatePlacedItem = useProjectStore((s) => s.updatePlacedItem);
 
   const [sidebarOpen, setSidebarOpen] = useState(
@@ -62,8 +64,15 @@ export const App: React.FC = () => {
         }
       } else if (e.key.toLowerCase() === 'r') {
         const state = useProjectStore.getState();
-        if (state.activeTool === 'place-decor' || state.activeTool === 'place-foliage') {
+        if (state.activeTool === 'door') {
+          togglePlacingDoorHinge();
+        } else if (state.activeTool === 'place-decor' || state.activeTool === 'place-foliage') {
           rotatePlacingAsset(Math.PI / 4);
+        } else if (state.selection?.kind === 'opening') {
+          const op = state.project.openings.find((o) => o.id === state.selection?.id);
+          if (op && op.type === 'door') {
+            updateOpening(op.id, { swing: op.swing === 'right' ? 'left' : 'right' });
+          }
         } else if (state.selection?.kind === 'decor' || state.selection?.kind === 'foliage') {
           const list =
             state.selection.kind === 'decor'
@@ -81,7 +90,17 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [deleteSelected, redo, rotatePlacingAsset, setActiveTool, setSelection, undo, updatePlacedItem]);
+  }, [
+    deleteSelected,
+    redo,
+    rotatePlacingAsset,
+    setActiveTool,
+    setSelection,
+    togglePlacingDoorHinge,
+    undo,
+    updateOpening,
+    updatePlacedItem,
+  ]);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-studio-bar text-studio-text">

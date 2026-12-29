@@ -13,11 +13,19 @@ import {
 } from 'lucide-react';
 import { getAssetMeta, resolveMaterial } from '../data/catalog';
 import { useProjectStore } from '../state/useProjectStore';
-import type { EditorTool, Opening, PlacedItem, Point2D, Wall } from '../types/project';
+import type {
+  DoorSwingSide,
+  EditorTool,
+  Opening,
+  PlacedItem,
+  Point2D,
+  Wall,
+} from '../types/project';
 import {
   clampOpeningToWall,
   distance2D,
   findNearestEndpoint,
+  getWallCursorSide,
   pointInPolygon,
   polygonArea,
   polygonCentroid,
@@ -55,6 +63,88 @@ function hexToRgba(hex: string, alpha: number): string {
   const g = (num >> 8) & 255;
   const b = num & 255;
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/**
+ * Draws a 2D architectural door opening (leaf + quarter-circle swing arc)
+ * in wall-local coordinates where +Y corresponds to world/Three.js local +Z ('in').
+ */
+function drawDoorSymbol(
+  ctx: CanvasRenderingContext2D,
+  opCenter: number,
+  opW: number,
+  pxThick: number,
+  hingeLeft: boolean,
+  swingSide: DoorSwingSide,
+  isDouble: boolean,
+  isSelected: boolean,
+  isGhost = false,
+): void {
+  const dir = swingSide === 'out' ? -1 : 1;
+  const edgeY = dir * pxThick * 0.5;
+  const leftEdgeX = opCenter - opW * 0.5;
+  const rightEdgeX = opCenter + opW * 0.5;
+  const leafRadius = isDouble ? opW * 0.5 : opW;
+
+  const arcColor = isGhost ? '#0284c7' : isSelected ? '#0ea5e9' : '#475569';
+  const leafColor = isGhost ? '#0284c7' : isSelected ? '#0ea5e9' : '#1e293b';
+
+  ctx.save();
+  if (isGhost) {
+    ctx.setLineDash([4, 3]);
+  }
+  ctx.strokeStyle = arcColor;
+  ctx.lineWidth = isGhost || isSelected ? 1.8 : 1.1;
+
+  if (isDouble) {
+    if (dir === 1) {
+      ctx.beginPath();
+      ctx.arc(leftEdgeX, edgeY, leafRadius, 0, Math.PI * 0.5);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(rightEdgeX, edgeY, leafRadius, Math.PI * 0.5, Math.PI);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(leftEdgeX, edgeY, leafRadius, -Math.PI * 0.5, 0);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(rightEdgeX, edgeY, leafRadius, Math.PI, Math.PI * 1.5);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.lineWidth = isGhost ? 2.8 : 2.4;
+    ctx.strokeStyle = leafColor;
+    ctx.beginPath();
+    ctx.moveTo(leftEdgeX, edgeY);
+    ctx.lineTo(leftEdgeX, edgeY + dir * leafRadius);
+    ctx.moveTo(rightEdgeX, edgeY);
+    ctx.lineTo(rightEdgeX, edgeY + dir * leafRadius);
+    ctx.stroke();
+  } else {
+    const hingeX = hingeLeft ? leftEdgeX : rightEdgeX;
+    ctx.beginPath();
+    if (dir === 1 && hingeLeft) {
+      ctx.arc(hingeX, edgeY, leafRadius, 0, Math.PI * 0.5);
+    } else if (dir === 1 && !hingeLeft) {
+      ctx.arc(hingeX, edgeY, leafRadius, Math.PI * 0.5, Math.PI);
+    } else if (dir === -1 && hingeLeft) {
+      ctx.arc(hingeX, edgeY, leafRadius, -Math.PI * 0.5, 0);
+    } else {
+      ctx.arc(hingeX, edgeY, leafRadius, Math.PI, Math.PI * 1.5);
+    }
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+    ctx.strokeStyle = leafColor;
+    ctx.lineWidth = isGhost ? 2.8 : 2.5;
+    ctx.beginPath();
+    ctx.moveTo(hingeX, edgeY);
+    ctx.lineTo(hingeX, edgeY + dir * leafRadius);
+    ctx.stroke();
+  }
+
+  ctx.restore();
 }
 
 function drawFurnitureSymbol(
@@ -179,6 +269,131 @@ function drawFurnitureSymbol(
       ctx.fill();
       ctx.stroke();
     }
+  } else if (item.assetId === 'bath-toilet') {
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
+    ctx.lineWidth = isSelected ? 2 : 1.1;
+    ctx.fillStyle = '#f8fafc';
+    // Rear tank
+    ctx.fillRect(-w * 0.48, -d * 0.48, w * 0.96, d * 0.28);
+    ctx.strokeRect(-w * 0.48, -d * 0.48, w * 0.96, d * 0.28);
+    // Oval bowl
+    ctx.beginPath();
+    ctx.ellipse(0, d * 0.14, w * 0.44, d * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Inner bowl ring
+    ctx.beginPath();
+    ctx.ellipse(0, d * 0.14, w * 0.28, d * 0.21, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+  } else if (item.assetId === 'bath-vanity' || item.assetId === 'bath-double-vanity') {
+    const isDouble = item.assetId === 'bath-double-vanity';
+    ctx.fillStyle = '#f1efe9';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    // Basins
+    const basinXs = isDouble ? [-w * 0.25, w * 0.25] : [0];
+    for (const bx of basinXs) {
+      ctx.beginPath();
+      ctx.ellipse(bx, d * 0.04, isDouble ? w * 0.15 : w * 0.24, d * 0.28, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // Faucet dot
+      ctx.beginPath();
+      ctx.arc(bx, -d * 0.32, Math.max(1.5, d * 0.05), 0, Math.PI * 2);
+      ctx.fillStyle = '#475569';
+      ctx.fill();
+    }
+  } else if (item.assetId === 'bath-tub') {
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    // Inner rounded basin
+    const pad = Math.min(w, d) * 0.12;
+    ctx.fillStyle = '#e2edf5';
+    ctx.fillRect(-w * 0.5 + pad, -d * 0.5 + pad, w - pad * 2, d - pad * 2);
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 0.9;
+    ctx.strokeRect(-w * 0.5 + pad, -d * 0.5 + pad, w - pad * 2, d - pad * 2);
+    // Drain circle
+    ctx.beginPath();
+    ctx.arc(w * 0.31, 0, Math.max(2, d * 0.06), 0, Math.PI * 2);
+    ctx.fillStyle = '#64748b';
+    ctx.fill();
+  } else if (item.assetId === 'bath-shower') {
+    ctx.fillStyle = '#e6f0f7';
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    // Diagonal shower pan lines to center drain
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.5, -d * 0.5);
+    ctx.lineTo(w * 0.5, d * 0.5);
+    ctx.moveTo(w * 0.5, -d * 0.5);
+    ctx.lineTo(-w * 0.5, d * 0.5);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(2.5, w * 0.06), 0, Math.PI * 2);
+    ctx.fillStyle = '#475569';
+    ctx.fill();
+  } else if (item.assetId === 'storage-bookshelf') {
+    ctx.fillStyle = hexToRgba(color, 0.8);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#3f2e21';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 0.9;
+    for (const sx of [-w * 0.25, 0, w * 0.25]) {
+      ctx.beginPath();
+      ctx.moveTo(sx, -d * 0.45);
+      ctx.lineTo(sx, d * 0.45);
+      ctx.stroke();
+    }
+  } else if (item.assetId === 'storage-wardrobe') {
+    ctx.fillStyle = hexToRgba(color, 0.88);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    // Double closet door split + diagonal hanger lines
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(0, -d * 0.5);
+    ctx.lineTo(0, d * 0.5);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.46, 0);
+    ctx.lineTo(w * 0.46, 0);
+    ctx.setLineDash([3, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (item.assetId === 'storage-console') {
+    ctx.fillStyle = hexToRgba(color, 0.82);
+    ctx.strokeStyle = isSelected ? '#0ea5e9' : '#3f2e21';
+    ctx.lineWidth = isSelected ? 2.2 : 1.2;
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.strokeStyle = 'rgba(15,23,42,0.35)';
+    ctx.lineWidth = 0.85;
+    for (const sx of [-w * 0.17, w * 0.17]) {
+      ctx.beginPath();
+      ctx.moveTo(sx, -d * 0.5);
+      ctx.lineTo(sx, d * 0.5);
+      ctx.stroke();
+    }
   } else {
     ctx.fillStyle = hexToRgba(color, 0.72);
     ctx.strokeStyle = isSelected ? '#0ea5e9' : '#334155';
@@ -208,6 +423,7 @@ export const Editor2D: React.FC = () => {
   const activeTool = useProjectStore((s) => s.activeTool);
   const placingAssetId = useProjectStore((s) => s.placingAssetId);
   const placingRotationY = useProjectStore((s) => s.placingRotationY);
+  const placingDoorHinge = useProjectStore((s) => s.placingDoorHinge);
   const selection = useProjectStore((s) => s.selection);
 
   const setActiveTool = useProjectStore((s) => s.setActiveTool);
@@ -607,45 +823,9 @@ export const Editor2D: React.FC = () => {
 
       if (op.type === 'door') {
         const hingeLeft = op.swing !== 'right';
-        const hingeX = hingeLeft ? opCenter - opW * 0.5 : opCenter + opW * 0.5;
-        const leafRadius = opW >= 1.45 * camera.ppm ? opW * 0.5 : opW;
-
-        ctx.strokeStyle = isSel ? '#0ea5e9' : '#475569';
-        ctx.lineWidth = isSel ? 1.8 : 1.1;
-
-        if (opW >= 1.45 * camera.ppm) {
-          // Double patio door swings inward (+Y local = +Z world)
-          ctx.beginPath();
-          ctx.arc(opCenter - opW * 0.5, pxThick * 0.5, leafRadius, 0, Math.PI * 0.5);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(opCenter + opW * 0.5, pxThick * 0.5, leafRadius, Math.PI * 0.5, Math.PI);
-          ctx.stroke();
-
-          ctx.lineWidth = 2.4;
-          ctx.strokeStyle = isSel ? '#0ea5e9' : '#1e293b';
-          ctx.beginPath();
-          ctx.moveTo(opCenter - opW * 0.5, pxThick * 0.5);
-          ctx.lineTo(opCenter - opW * 0.5, pxThick * 0.5 + leafRadius);
-          ctx.moveTo(opCenter + opW * 0.5, pxThick * 0.5);
-          ctx.lineTo(opCenter + opW * 0.5, pxThick * 0.5 + leafRadius);
-          ctx.stroke();
-        } else {
-          ctx.beginPath();
-          if (hingeLeft) {
-            ctx.arc(hingeX, pxThick * 0.5, leafRadius, 0, Math.PI * 0.5);
-          } else {
-            ctx.arc(hingeX, pxThick * 0.5, leafRadius, Math.PI * 0.5, Math.PI);
-          }
-          ctx.stroke();
-
-          ctx.strokeStyle = isSel ? '#0ea5e9' : '#1e293b';
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.moveTo(hingeX, pxThick * 0.5);
-          ctx.lineTo(hingeX, pxThick * 0.5 + leafRadius);
-          ctx.stroke();
-        }
+        const swingSide: DoorSwingSide = op.swingSide ?? 'in';
+        const isDouble = opW >= 1.45 * camera.ppm;
+        drawDoorSymbol(ctx, opCenter, opW, pxThick, hingeLeft, swingSide, isDouble, isSel, false);
       } else {
         // Window glazing lines
         ctx.strokeStyle = isSel ? '#0ea5e9' : '#0284c7';
@@ -723,7 +903,7 @@ export const Editor2D: React.FC = () => {
           ctx.fillText(label, mx, my - 13);
         }
       } else if (activeTool === 'door' || activeTool === 'window') {
-        const hit = findNearestWallHit(cursorWorld, 0.65);
+        const hit = findNearestWallHit(cursorWorld, activeTool === 'door' ? 1.1 : 0.65);
         if (hit) {
           const len = wallLength(hit.wall);
           const defaultW = activeTool === 'door' ? Math.min(0.9144, len * 0.6) : Math.min(1.524, len * 0.6);
@@ -735,11 +915,25 @@ export const Editor2D: React.FC = () => {
           ctx.save();
           ctx.translate(s1.sx, s1.sy);
           ctx.rotate(angle);
-          ctx.fillStyle = 'rgba(14, 165, 233, 0.35)';
+          ctx.fillStyle = 'rgba(14, 165, 233, 0.28)';
           ctx.strokeStyle = '#0284c7';
           ctx.lineWidth = 2;
           ctx.fillRect(clamped * camera.ppm - pxW * 0.5, -pxThick * 0.5, pxW, pxThick);
           ctx.strokeRect(clamped * camera.ppm - pxW * 0.5, -pxThick * 0.5, pxW, pxThick);
+          if (activeTool === 'door') {
+            const swingSide = getWallCursorSide(cursorWorld, hit.wall);
+            drawDoorSymbol(
+              ctx,
+              clamped * camera.ppm,
+              pxW,
+              pxThick,
+              placingDoorHinge !== 'right',
+              swingSide,
+              false,
+              true,
+              true,
+            );
+          }
           ctx.restore();
         }
       } else if (activeTool === 'room' || activeTool === 'hardscape') {
@@ -798,6 +992,7 @@ export const Editor2D: React.FC = () => {
     findNearestWallHit,
     getSnappedPoint,
     placingAssetId,
+    placingDoorHinge,
     placingRotationY,
     polyPoints,
     project,
@@ -854,9 +1049,17 @@ export const Editor2D: React.FC = () => {
     }
 
     if (activeTool === 'door' || activeTool === 'window') {
-      const hit = findNearestWallHit(world, 0.75);
+      const hit = findNearestWallHit(world, activeTool === 'door' ? 1.1 : 0.75);
       if (hit) {
-        addOpening(hit.wall.id, activeTool, hit.along);
+        if (activeTool === 'door') {
+          const swingSide = getWallCursorSide(world, hit.wall);
+          addOpening(hit.wall.id, 'door', hit.along, {
+            swing: placingDoorHinge,
+            swingSide,
+          });
+        } else {
+          addOpening(hit.wall.id, 'window', hit.along);
+        }
       }
       return;
     }
@@ -1192,7 +1395,8 @@ export const Editor2D: React.FC = () => {
       {activeTool !== 'select' && (
         <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full border border-studio-border bg-studio-bar/90 px-3.5 py-1.5 text-xs font-medium text-studio-text shadow-lg backdrop-blur-sm">
           {activeTool === 'wall' && 'Click to place wall corners · Right-click or Esc to finish chain'}
-          {activeTool === 'door' && 'Click any wall to place a door opening'}
+          {activeTool === 'door' &&
+            'Move cursor to either side of a wall to set swing direction · Press R to flip hinge · Click to place'}
           {activeTool === 'window' && 'Click any wall to place a window opening'}
           {activeTool === 'room' && 'Click room corners · Double-click or click first point to close'}
           {activeTool === 'hardscape' && 'Click patio corners · Double-click or click first point to close'}

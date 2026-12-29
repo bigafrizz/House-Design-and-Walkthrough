@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BUILTIN_MATERIALS, getAssetMeta, resolveMaterial } from '../src/data/catalog';
+import { BUILTIN_MATERIALS, DECOR_CATALOG, getAssetMeta, resolveMaterial } from '../src/data/catalog';
 import { createBlankProject, createSampleProject } from '../src/data/samplePlan';
 import {
   clampOpeningToWall,
   computeWallJoinAdjustments,
+  getWallCursorSide,
   pointInPolygon,
   polygonArea,
   polygonCentroid,
@@ -176,9 +177,48 @@ describe('geometry', () => {
     const offset = clampOpeningToWall(0.0, 1.0, 4.0, 0.08);
     assert.ok(Math.abs(offset - 0.58) < 1e-6);
   });
+
+  it('determines in/out door swing side accurately from cursor position on walls', () => {
+    // Horizontal West -> East wall: normal (+Z = South) is 'in', (-Z = North) is 'out'
+    const horiz = { start: { x: -4, z: 0 }, end: { x: 4, z: 0 } };
+    assert.equal(getWallCursorSide({ x: 0, z: 1 }, horiz), 'in');
+    assert.equal(getWallCursorSide({ x: 0, z: -1 }, horiz), 'out');
+
+    // Reversed East -> West wall flips local +Z to North
+    const horizRev = { start: { x: 4, z: 0 }, end: { x: -4, z: 0 } };
+    assert.equal(getWallCursorSide({ x: 0, z: -1 }, horizRev), 'in');
+    assert.equal(getWallCursorSide({ x: 0, z: 1 }, horizRev), 'out');
+
+    // Vertical North -> South wall: normal (-X = West) is 'in', (+X = East) is 'out'
+    const vert = { start: { x: 0, z: -4 }, end: { x: 0, z: 4 } };
+    assert.equal(getWallCursorSide({ x: -1, z: 0 }, vert), 'in');
+    assert.equal(getWallCursorSide({ x: 1, z: 0 }, vert), 'out');
+  });
 });
 
 describe('samplePlan and projectIO', () => {
+  it('includes bathroom and storage fixtures in the decor catalog', () => {
+    const expectedIds = [
+      'bath-toilet',
+      'bath-vanity',
+      'bath-double-vanity',
+      'bath-tub',
+      'bath-shower',
+      'storage-bookshelf',
+      'storage-wardrobe',
+      'storage-console',
+    ];
+    for (const id of expectedIds) {
+      assert.ok(
+        DECOR_CATALOG.some((item) => item.id === id),
+        `Missing catalog item ${id}`,
+      );
+      const meta = getAssetMeta(id);
+      assert.ok(meta, `getAssetMeta failed for ${id}`);
+      assert.ok(meta.roomGroup === 'bath' || meta.roomGroup === 'storage');
+    }
+  });
+
   it('generates a fully valid sample project with clockwise exterior walls', () => {
     const project = createSampleProject();
     const valid = validateAndNormalizeProject(JSON.parse(JSON.stringify(project)));
@@ -214,6 +254,12 @@ describe('samplePlan and projectIO', () => {
         assert.ok(op.offset - op.width * 0.5 > 0.05, `Opening ${op.id} clips wall start`);
         assert.ok(op.offset + op.width * 0.5 < len - 0.05, `Opening ${op.id} clips wall end`);
         assert.ok(op.sillHeight + op.height < wall.height, `Opening ${op.id} exceeds wall height`);
+        if (op.type === 'door') {
+          assert.ok(
+            op.swingSide === 'in' || op.swingSide === 'out',
+            `Door ${op.id} missing explicit swingSide`,
+          );
+        }
       }
       assert.ok(BUILTIN_MATERIALS[wall.interiorPaintId]);
       assert.ok(BUILTIN_MATERIALS[wall.exteriorPaintId]);
@@ -244,6 +290,19 @@ describe('samplePlan and projectIO', () => {
           item.position.z > ft(-15) &&
           item.position.z < ft(15),
         `Decor ${item.id} outside house footprint`,
+      );
+    }
+
+    // Verify furnished bathroom fixtures sit strictly inside room-bathroom
+    const bathRoom = project.rooms.find((r) => r.id === 'room-bathroom');
+    assert.ok(bathRoom, 'Missing room-bathroom');
+    for (const bathId of ['dec-bath-vanity', 'dec-bath-shower', 'dec-bath-tub', 'dec-bath-toilet']) {
+      const item = project.decor.find((d) => d.id === bathId);
+      assert.ok(item, `Missing bathroom decor ${bathId}`);
+      assert.equal(
+        pointInPolygon({ x: item.position.x, z: item.position.z }, bathRoom.polygon),
+        true,
+        `Bathroom item ${bathId} is outside room-bathroom`,
       );
     }
   });

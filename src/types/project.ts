@@ -46,6 +46,8 @@ export interface Wall {
 }
 
 export type OpeningType = 'door' | 'window';
+export type DoorHinge = 'left' | 'right';
+export type DoorSwingSide = 'in' | 'out';
 
 export interface Opening {
   id: string;
@@ -56,7 +58,10 @@ export interface Opening {
   width: number;
   height: number;
   sillHeight: number;
-  swing?: 'left' | 'right';
+  /** Which jamb the door is hinged on when viewed from wall local +Z ('in') side */
+  swing?: DoorHinge;
+  /** Which side of the wall the door opens toward ('in' = local +Z, 'out' = local -Z) */
+  swingSide?: DoorSwingSide;
   trimId?: string;
 }
 
