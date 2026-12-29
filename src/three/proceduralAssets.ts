@@ -506,13 +506,226 @@ export function buildAssetMesh(
       break;
     }
 
+    case 'kitchen-cab-lower':
+    case 'kitchen-cab-stack':
+    case 'kitchen-cab-sink': {
+      const w = 1.22;
+      const d = 0.62;
+      const chrome = stdMat('#b8bfc8', 0.24, 0.85);
+      const isSink = item.assetId === 'kitchen-cab-sink';
+      const isStack = item.assetId === 'kitchen-cab-stack';
+
+      // Recessed toe-kick + main lower cabinet carcass
+      addBox(group, w - 0.02, 0.1, d - 0.08, 0, 0.05, -0.04, darkWood);
+      addBox(group, w, 0.77, d - 0.03, 0, 0.485, -0.015, accentMat);
+      // Stone countertop (top sits at y = 0.91)
+      addBox(group, w, 0.04, d, 0, 0.89, 0, stoneTop);
+      // Short rear backsplash lip (lower/sink units)
+      if (!isStack) {
+        addBox(group, w, 0.1, 0.025, 0, 0.96, -d * 0.5 + 0.0125, stoneTop);
+      }
+
+      // Drawer & double-door seams + pulls
+      if (!isSink) {
+        addBox(group, w - 0.04, 0.008, 0.012, 0, 0.72, d * 0.5 - 0.022, stdMat('#2f3742', 0.6));
+        addBox(group, 0.14, 0.018, 0.026, -0.3, 0.79, d * 0.5 - 0.01, chrome);
+        addBox(group, 0.14, 0.018, 0.026, 0.3, 0.79, d * 0.5 - 0.01, chrome);
+      }
+      addBox(group, 0.008, isSink ? 0.7 : 0.56, 0.012, 0, isSink ? 0.47 : 0.41, d * 0.5 - 0.022, stdMat('#2f3742', 0.6));
+      addBox(group, 0.018, 0.14, 0.026, -0.06, 0.56, d * 0.5 - 0.01, chrome);
+      addBox(group, 0.018, 0.14, 0.026, 0.06, 0.56, d * 0.5 - 0.01, chrome);
+
+      if (isSink) {
+        // Double-bowl recessed stainless sink + chrome gooseneck faucet
+        addBox(group, 0.82, 0.016, 0.44, 0, 0.912, 0.02, steelMat);
+        addBox(group, 0.36, 0.02, 0.36, -0.195, 0.908, 0.02, stdMat('#4b5563', 0.35, 0.8));
+        addBox(group, 0.36, 0.02, 0.36, 0.195, 0.908, 0.02, stdMat('#4b5563', 0.35, 0.8));
+        addBox(group, 0.028, 0.28, 0.028, 0, 1.05, -0.22, chrome);
+        addBox(group, 0.024, 0.024, 0.18, 0, 1.18, -0.14, chrome);
+        addBox(group, 0.022, 0.06, 0.022, 0, 1.15, -0.06, chrome);
+        addBox(group, 0.018, 0.08, 0.02, 0.05, 1.0, -0.22, chrome);
+      }
+
+      if (isStack) {
+        // Rear tile backsplash between counter and upper cabinets (0.91..1.38)
+        addBox(group, w, 0.47, 0.024, 0, 1.145, -d * 0.5 + 0.012, stdMat('#dde2e6', 0.55));
+        // Shallower upper wall cabinet aligned flush to rear (-Z)
+        const ud = 0.36;
+        const uz = -d * 0.5 + ud * 0.5;
+        addBox(group, w, 0.84, ud, 0, 1.8, uz, accentMat);
+        addBox(group, w + 0.03, 0.05, ud + 0.025, 0, 2.245, uz + 0.01, oakWood);
+        addBox(group, 0.008, 0.8, 0.012, 0, 1.8, uz + ud * 0.5 + 0.005, stdMat('#2f3742', 0.6));
+        addBox(group, 0.018, 0.14, 0.026, -0.06, 1.54, uz + ud * 0.5 + 0.015, chrome);
+        addBox(group, 0.018, 0.14, 0.026, 0.06, 1.54, uz + ud * 0.5 + 0.015, chrome);
+      }
+      break;
+    }
+
+    case 'kitchen-cab-upper': {
+      const w = 1.22;
+      const d = 0.36;
+      const chrome = stdMat('#b8bfc8', 0.24, 0.85);
+      // Wall-hung cabinet body (y_local = 0..0.84) + crown molding + under-cabinet rail
+      addBox(group, w, 0.84, d, 0, 0.42, 0, accentMat);
+      addBox(group, w + 0.03, 0.05, d + 0.025, 0, 0.865, 0.01, oakWood);
+      addBox(group, w - 0.04, 0.015, 0.02, 0, 0.008, d * 0.5 - 0.04, stdMat('#f6e7c8', 0.4));
+      addBox(group, 0.008, 0.8, 0.012, 0, 0.42, d * 0.5 + 0.004, stdMat('#2f3742', 0.6));
+      addBox(group, 0.018, 0.14, 0.026, -0.06, 0.16, d * 0.5 + 0.016, chrome);
+      addBox(group, 0.018, 0.14, 0.026, 0.06, 0.16, d * 0.5 + 0.016, chrome);
+      break;
+    }
+
+    case 'kitchen-fridge': {
+      const bodyMat = stdMat('#3c434d', 0.6);
+      const stainless = stdMat(accent, 0.28, 0.78);
+      const chrome = stdMat('#d4dae0', 0.2, 0.9);
+      // Main casing
+      addBox(group, 0.92, 1.8, 0.68, 0, 0.9, -0.05, bodyMat);
+      // French upper doors + bottom freezer drawer
+      addBox(group, 0.445, 1.16, 0.08, -0.23, 1.2, 0.33, stainless);
+      addBox(group, 0.445, 1.16, 0.08, 0.23, 1.2, 0.33, stainless);
+      addBox(group, 0.9, 0.58, 0.08, 0, 0.31, 0.33, stainless);
+      // Water / ice dispenser alcove on left door
+      addBox(group, 0.18, 0.26, 0.025, -0.24, 1.06, 0.365, stdMat('#1f242c', 0.45));
+      // 3 tubular handles
+      addBox(group, 0.024, 0.52, 0.04, -0.045, 1.12, 0.395, chrome);
+      addBox(group, 0.024, 0.52, 0.04, 0.045, 1.12, 0.395, chrome);
+      addBox(group, 0.56, 0.024, 0.04, 0, 0.52, 0.395, chrome);
+      break;
+    }
+
+    case 'kitchen-range': {
+      const stainless = stdMat(accent, 0.3, 0.74);
+      const cooktop = stdMat('#1f242c', 0.35, 0.25);
+      const grateMat = stdMat('#2c323b', 0.7, 0.4);
+      const chrome = stdMat('#d4dae0', 0.2, 0.9);
+      // Main chassis (top = 0.91m)
+      addBox(group, 0.78, 0.89, 0.66, 0, 0.445, 0, stainless);
+      addBox(group, 0.78, 0.025, 0.66, 0, 0.9, 0, cooktop);
+      // Rear control console riser
+      addBox(group, 0.78, 0.16, 0.08, 0, 0.98, -0.29, stainless);
+      addBox(group, 0.24, 0.06, 0.015, 0, 0.99, -0.245, stdMat('#0f172a', 0.3));
+      // 4 burner rings
+      for (const bx of [-0.19, 0.19]) {
+        for (const bz of [-0.12, 0.12]) {
+          const burner = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.1, 0.1, 0.02, 16),
+            grateMat,
+          );
+          burner.position.set(bx, 0.922, bz);
+          group.add(burner);
+          const cap = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.052, 0.052, 0.026, 12),
+            stdMat('#111827', 0.6),
+          );
+          cap.position.set(bx, 0.925, bz);
+          group.add(cap);
+        }
+      }
+      // Front knob panel + 5 knobs
+      addBox(group, 0.76, 0.1, 0.03, 0, 0.82, 0.335, stainless);
+      for (let i = -2; i <= 2; i++) {
+        const knob = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.024, 0.024, 0.03, 12),
+          chrome,
+        );
+        knob.rotation.x = Math.PI / 2;
+        knob.position.set(i * 0.13, 0.82, 0.358);
+        group.add(knob);
+      }
+      // Oven door + tinted glass window + bar handle + warming drawer
+      addBox(group, 0.74, 0.5, 0.03, 0, 0.49, 0.335, stainless);
+      addBox(group, 0.54, 0.28, 0.034, 0, 0.47, 0.337, stdMat('#111827', 0.15, 0.4));
+      addBox(group, 0.58, 0.022, 0.042, 0, 0.69, 0.372, chrome);
+      addBox(group, 0.74, 0.18, 0.03, 0, 0.12, 0.335, stainless);
+      addBox(group, 0.32, 0.018, 0.028, 0, 0.17, 0.362, chrome);
+      break;
+    }
+
+    case 'kitchen-dishwasher': {
+      const stainless = stdMat(accent, 0.3, 0.78);
+      const chrome = stdMat('#d4dae0', 0.2, 0.9);
+      addBox(group, 0.6, 0.1, 0.54, 0, 0.05, -0.04, darkWood);
+      addBox(group, 0.62, 0.77, 0.58, 0, 0.485, -0.02, stainless);
+      addBox(group, 0.62, 0.09, 0.024, 0, 0.82, 0.275, stdMat('#262d36', 0.42));
+      addBox(group, 0.44, 0.022, 0.036, 0, 0.71, 0.295, chrome);
+      // Matching stone countertop (top = 0.91m)
+      addBox(group, 0.62, 0.04, 0.62, 0, 0.89, 0, stoneTop);
+      break;
+    }
+
+    case 'kitchen-microwave': {
+      const bodyMat = stdMat(accent, 0.38, 0.45);
+      const chrome = stdMat('#d4dae0', 0.2, 0.9);
+      // Rubber feet + chassis
+      for (const fx of [-0.22, 0.22]) {
+        for (const fz of [-0.14, 0.14]) {
+          addBox(group, 0.04, 0.016, 0.04, fx, 0.008, fz, stdMat('#111827', 0.9));
+        }
+      }
+      addBox(group, 0.54, 0.3, 0.38, 0, 0.166, 0, bodyMat);
+      // Dark glass door + handle + keypad + digital clock bar
+      addBox(group, 0.36, 0.22, 0.018, -0.06, 0.166, 0.188, stdMat('#111827', 0.16, 0.3));
+      addBox(group, 0.018, 0.18, 0.032, 0.095, 0.166, 0.206, chrome);
+      addBox(group, 0.1, 0.24, 0.016, 0.195, 0.166, 0.188, stdMat('#1f2937', 0.4));
+      addBox(group, 0.072, 0.024, 0.018, 0.195, 0.24, 0.19, stdMat('#38bdf8', 0.25));
+      break;
+    }
+
+    case 'kitchen-knife-block': {
+      const board = addBox(group, 0.24, 0.02, 0.22, -0.03, 0.01, 0, oakWood);
+      board.receiveShadow = true;
+      // Angled wooden knife block
+      const blockPivot = new THREE.Group();
+      blockPivot.position.set(0.05, 0.11, -0.01);
+      blockPivot.rotation.x = -0.35;
+      addBox(blockPivot, 0.11, 0.22, 0.17, 0, 0, 0, accentMat);
+      // 5 dark knife handles + metallic bolsters
+      const handleMat = stdMat('#1f242c', 0.55);
+      const bolsterMat = stdMat('#d4dae0', 0.2, 0.9);
+      const offsets: [number, number][] = [
+        [-0.028, 0.04],
+        [0.028, 0.04],
+        [-0.028, 0.0],
+        [0.028, 0.0],
+        [0, -0.04],
+      ];
+      for (const [hx, hz] of offsets) {
+        addBox(blockPivot, 0.02, 0.022, 0.014, hx, 0.115, hz, bolsterMat);
+        addBox(blockPivot, 0.022, 0.095, 0.016, hx, 0.165, hz, handleMat);
+      }
+      group.add(blockPivot);
+      break;
+    }
+
+    case 'kitchen-coffee-maker': {
+      const bodyMat = stdMat(accent, 0.36, 0.45);
+      const chrome = stdMat('#c9d0d8', 0.22, 0.88);
+      // Base plate & brewer tower
+      addBox(group, 0.26, 0.03, 0.28, 0, 0.015, 0, chrome);
+      addBox(group, 0.26, 0.32, 0.13, 0, 0.19, -0.075, bodyMat);
+      addBox(group, 0.26, 0.07, 0.24, 0, 0.325, -0.01, chrome);
+      // Glass carafe on front warming plate
+      const carafe = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.068, 0.078, 0.17, 16),
+        stdMat('#1f242c', 0.15, 0.25),
+      );
+      carafe.position.set(0, 0.115, 0.055);
+      carafe.castShadow = true;
+      group.add(carafe);
+      // Carafe handle + brew basket lip
+      addBox(group, 0.018, 0.11, 0.042, 0.082, 0.12, 0.055, stdMat('#111827', 0.55));
+      addBox(group, 0.12, 0.03, 0.08, 0, 0.265, 0.05, stdMat('#262d36', 0.4));
+      break;
+    }
+
     default: {
       addBox(group, 1.0, 0.8, 1.0, 0, 0.4, 0, accentMat);
       break;
     }
   }
 
-  // Selection highlight ring on ground
+  // Selection highlight ring on ground/base plane
   if (isSelected) {
     const ringRadius = Math.max(meta?.width ?? 1, meta?.depth ?? 1) * 0.56;
     const ring = new THREE.Mesh(
@@ -525,7 +738,7 @@ export function buildAssetMesh(
       }),
     );
     ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.025;
+    ring.position.y = 0.015;
     group.add(ring);
   }
 

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { getAssetMeta, resolveMaterial } from '../data/catalog';
+import { findSurfaceElevationAt, getAssetMeta, resolveMaterial } from '../data/catalog';
 import { createBlankProject, createSampleProject } from '../data/samplePlan';
 import type {
   DoorHinge,
@@ -134,6 +134,7 @@ interface ProjectStore {
     x: number,
     z: number,
     rotationY?: number,
+    y?: number,
   ) => PlacedItem;
   updatePlacedItem: (
     kind: 'decor' | 'foliage',
@@ -662,13 +663,23 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       }),
     })),
 
-  addPlacedItem: (kind, assetId, x, z, rotationY = 0) => {
+  addPlacedItem: (kind, assetId, x, z, rotationY = 0, y) => {
     const meta = getAssetMeta(assetId);
+    const resolvedY =
+      y !== undefined
+        ? y
+        : meta?.defaultSnapTarget === 'surface'
+          ? (findSurfaceElevationAt(x, z, get().project.decor) ?? meta.defaultElevationY ?? 0.91)
+          : (meta?.defaultElevationY ?? 0);
     const item: PlacedItem = {
       id: makeId(kind === 'decor' ? 'dec' : 'fol'),
       assetId,
       label: meta?.name,
-      position: { x: Number(x.toFixed(4)), y: 0, z: Number(z.toFixed(4)) },
+      position: {
+        x: Number(x.toFixed(4)),
+        y: Number(resolvedY.toFixed(4)),
+        z: Number(z.toFixed(4)),
+      },
       rotationY,
       scale: 1,
       snapTarget: meta?.defaultSnapTarget ?? 'floor',
